@@ -819,10 +819,12 @@ function mapView(){
   h += `<div class="pad" style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px"><div class="crumbs">${path.map((id,i)=>`${i?'<span>›</span>':''}<button data-act="mapgo" data-id="${esc(id)}">${esc(PG(id).name)}</button>`).join('')}</div>
     <div class="tg"><button class="${M.mode==='goutes'?'on':''}" data-act="mmode" data-v="goutes">Goûtés</button><button class="${M.mode==='tous'?'on':''}" data-act="mmode" data-v="tous">Tous mes vins</button></div></div>`;
   const li = Math.max(0, LEVELS_MAP.indexOf(node.lvl==='distillerie'?'lieu':node.lvl));
-  h += `<div class="mapbox" id="mapbox">${MAP.render(M.id, M, M.sel)}
+  M.style = S.set.mapStyle || 'atlas';
+  h += `<div class="mapbox" id="mapbox"${M.style==='grave'?' style="background:#17150F"':''}>${MAP.render(M.id, M, M.sel)}
     <div class="zl"><button data-act="mapin" aria-label="Zoomer">+</button><button data-act="mapup" aria-label="Dézoomer" ${M.id==='world'?'disabled style="opacity:.35"':''}>−</button></div>
     ${M.id==='world'?'<div class="hint">Pince à deux doigts ou touche un pays</div>':''}
-    <div class="lvl">${LEVELS_MAP.map((l,i)=>`<i class="${i<=li?'on':''}"></i>`).join('')}<span style="margin-left:4px">${lvlName(node)}</span></div></div>`;
+    <div class="lvl">${LEVELS_MAP.map((l,i)=>`<i class="${i<=li?'on':''}"></i>`).join('')}<span style="margin-left:4px">${lvlName(node)}</span></div></div>
+    <div class="chips scroll pad" style="margin-top:10px">${[['atlas','Atlas'],['grave','Gravure'],['aquarelle','Aquarelle'],['points','Points']].map(([k,l])=>`<button class="chip sm ${M.style===k?'on':''}" data-act="mstyle" data-v="${k}">${l}</button>`).join('')}</div>`;
   const unplaced = [...W.values()].filter(w=>!PL[w.id] && (M.mode==='tous' || tastingsOf(w.id).length));
   if(M.id==='world' && unplaced.length) h += `<button class="banner amb" data-act="unplaced"><span style="color:var(--warn)">${I.pin}</span><span class="t"><b>${unplaced.length} vin${unplaced.length>1?'s':''} pas encore sur la carte</b><span>Origine inconnue ou trop vague. Touche pour les localiser.</span></span><span class="chev">${I.chev}</span></button>`;
   if(!T.length) h += `<div class="card"><h3>Ta carte se remplira avec tes dégustations</h3><p class="prose" style="font-size:14px">Chaque vin noté s’allume à sa place : pays, région, appellation, et même lieu-dit ou distillerie quand l’étiquette le dit.</p>${IN_CLAUDE?`<div class="stack" style="padding:6px 0 0"><button class="btn" data-act="demo">Essayer avec des vins d’exemple</button></div>`:''}</div>`;
@@ -1023,6 +1025,7 @@ document.addEventListener('click', async e=>{
     // carte
     case 'cseg': S.cseg=v; render(true); break;
     case 'mkind': S.map.kind=v; render(); break;
+    case 'mstyle': S.set.mapStyle=v; saveSet(); render(); break;
     case 'mmode': S.map.mode=v; render(); break;
     case 'mapgo': S.map.id=id; S.map.sel=null; render(); break;
     case 'maptap': { const r=el.getBoundingClientRect(), vb=el.viewBox.baseVal, k=vb.width/r.width; const x=(e.clientX-r.left)*k, y=(e.clientY-r.top)*k;
