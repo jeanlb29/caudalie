@@ -1,7 +1,7 @@
 /* Caudalie — phase 1 : scanner et journal de dégustation. Données enregistrées sur l'appareil. */
 {
 const {COL, COLNAME, TYPES, WHEEL, ROBE, MOUTH, OCCASIONS, APPS, GRAPES, PROFILES, SERVED, profileKey} = REF;
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const $ = s => document.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
@@ -203,6 +203,47 @@ function searchRes(){
 
 /* ================= FICHE VIN ================= */
 const SRC = {etiquette:'étiquette', ia:'IA', jean:'toi', off:'Open Food Facts', manuel:'toi'};
+/* ---------- note sur 5 et conseil d'achat (façon Vivino) ---------- */
+const s5 = sc => Math.max(1, Math.min(5, (sc-50)/10));
+const f5 = x => x.toFixed(1).replace('.',',');
+/* note « pour toi » : ce vin déjà goûté, sinon des vins proches de ton journal, sinon ton profil de goût */
+function persoNote(w){
+  const mine = T.filter(t=>t.score!=null);
+  if(!mine.length) return null;
+  const same = mine.filter(t=>{ const x=W.get(t.wine); return x && x.id!==w.id && cuveeKey(x)===cuveeKey(w) && cuveeKey(w)!=='|'; }).concat(mine.filter(t=>t.wine===w.id));
+  if(same.length) return {v:s5(avg(same.map(t=>t.score))), why:`tu as noté cette cuvée ${f5(s5(avg(same.map(t=>t.score))))} en moyenne`};
+  const near = (k, lab) => { const v=norm(w[k]); if(!v) return null; const ts=mine.filter(t=>{ const x=W.get(t.wine); return x && x.id!==w.id && norm(x[k])===v; }); return ts.length ? {v:s5(avg(ts.map(t=>t.score))), n:ts.length, lab} : null; };
+  const g0 = arr(w.grapes)[0] && norm(w.grapes[0].n);
+  const gt = g0 ? mine.filter(t=>{ const x=W.get(t.wine); return x && x.id!==w.id && arr(x.grapes).some(g=>norm(g.n)===g0); }) : [];
+  const r = near('appellation', w.appellation) || (gt.length ? {v:s5(avg(gt.map(t=>t.score))), n:gt.length, lab:w.grapes[0].n} : null) || near('region', w.region);
+  if(r) return {v:r.v, why:`tes ${r.n} dégustation${r.n>1?'s':''} de ${r.lab} : ${f5(r.v)} en moyenne`};
+  const p = tasteProfile(), pr = w.prof||{};
+  if(p && w.kind==='vin' && Object.keys(pr).length){
+    const d = AXES.map(([k],i)=>pr[k]&&p.val[i]?Math.abs(pr[k]-p.val[i]):null).filter(x=>x!=null);
+    if(d.length>=3){ const m=d.reduce((a,b)=>a+b,0)/d.length; const v=Math.max(2.5, Math.min(4.7, 4.6-m*.8)) - (p.col!==w.color?.2:0); return {v, why: m<.8?'très proche de ton profil de goût':m<1.4?'assez proche de ton profil de goût':'éloigné de ton profil de goût'}; }
+  }
+  return null;
+}
+function verdict(w){
+  const r = w.rating, me = persoNote(w);
+  if(r==null && !me) return null;
+  let v = r!=null && me ? r*.5+me.v*.5 : (r!=null ? r : me.v);
+  v += {excellent:.15, bon:.05, correct:0, cher:-.2}[w.value]||0;
+  const lab = v>=4.2 ? ['Fonce','ok'] : v>=3.8 ? ['Bon achat','ok'] : v>=3.4 ? ['Pourquoi pas',''] : ['Passe ton tour','red'];
+  const why = [r!=null?`les amateurs lui donnent environ ${f5(r)}`:'', me?me.why:'', w.value?{excellent:'excellent rapport qualité-prix',bon:'bon rapport qualité-prix',correct:'prix correct',cher:'cher pour ce que c’est'}[w.value]:''].filter(Boolean);
+  return {v, lab, why, r, me};
+}
+const starsSm = v => { let o=''; for(let i=1;i<=5;i++) o += v>=i-.25 ? '★' : v>=i-.75 ? '⯪' : '☆'; return o; };
+function verdictCard(w, canAsk){
+  const V = verdict(w);
+  if(!V) return canAsk && w.kind ? `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><b>Faut-il l’acheter ?</b><div style="font-size:13px;color:var(--mute)">Pas encore de note pour ce vin.</div></div><button class="btn sm" data-act="complete" data-id="${esc(w.id)}">${I.spark} Estimer</button></div></div>` : '';
+  return `<div class="card verdict"><div style="display:flex;align-items:center;gap:14px">
+    <div style="text-align:center;min-width:74px"><div style="font:700 34px/1 var(--hd)">${f5(V.v)}</div><div style="color:var(--blanc);font-size:13px;letter-spacing:1px;margin-top:4px">${starsSm(V.v)}</div></div>
+    <div style="flex:1"><span class="pill ${V.lab[1]}" style="font-size:13px">${V.lab[0]}</span>
+    <div style="display:flex;gap:14px;margin-top:8px;font-size:12px;color:var(--mute)">${V.r!=null?`<span>Amateurs <b style="color:var(--ink)">${f5(V.r)}</b></span>`:''}${V.me?`<span>Pour toi <b style="color:var(--ink)">${f5(V.me.v)}</b></span>`:''}</div></div></div>
+    <p class="prose" style="font-size:13px;margin:10px 0 0">${esc(cap(V.why.join(' ; ')))}${w.ratingWhy?'. '+esc(w.ratingWhy):''}</p>
+    <div style="font-size:11px;color:var(--dim);margin-top:6px">Note estimée par l’IA et par ton journal, pas une note d’une communauté.</div></div>`;
+}
 function vWine(v){
   const w = W.get(v.id); if(!w) return hdr('Vin introuvable');
   const ts = tastingsOf(w.id), s = status(w), env = isEnv(w.id);
@@ -217,6 +258,7 @@ function vWine(v){
   const t2 = w.drinkTo ? [w.drinkTo,'à boire avant'] : [w.abv?String(w.abv).replace('.',',')+' %':'—','degré'];
   const t3 = w.paid ? [w.paid+' €','prix payé'] : w.priceMin ? [`${w.priceMin}–${w.priceMax||w.priceMin} €`,'prix estimé'] : ['—','prix'];
   h += `<div class="tiles"><div class="tile"><b class="${String(t1[0]).length>8?'sm':''}">${esc(t1[0])}</b><span>${t1[1]}</span></div><div class="tile"><b>${esc(t2[0])}</b><span>${t2[1]}</span></div><div class="tile"><b class="sm">${esc(t3[0])}</b><span>${t3[1]}</span></div></div>`;
+  h += verdictCard(w, true);
   h += `<div class="btns"><button class="btn" data-act="taste" data-id="${esc(w.id)}">Déguster et noter</button><button class="btn alt" style="flex:0 0 120px" data-act="editwine" data-id="${esc(w.id)}">Modifier</button></div>`;
   if(w.drinkFrom && w.drinkTo){
     const a=Math.min(w.drinkFrom, YEAR())-2, b=Math.max(w.drinkTo, YEAR())+3, P=y=>((y-a)/(b-a)*100).toFixed(1)+'%';
@@ -433,12 +475,13 @@ function wineFromAI(d, engine){
     temp: str(d.serve_temp), decant: str(d.decant), water: str(d.water), glass: str(d.glass), drinkFrom: num(d.drink_from), drinkTo: num(d.drink_to),
     priceMin: num(d.price_min), priceMax: num(d.price_max), paid: null, lat: num(d.lat), lon: num(d.lon),
     pairings: arr(d.pairings).map(x=>({dish:str(x&&x.dish), why:str(x&&x.why)})).filter(x=>x.dish).slice(0,5),
+    rating: (r=>r!=null&&r>=1&&r<=5?Math.round(r*10)/10:null)(num(d.rating)), ratingWhy: str(d.rating_why), value: ['excellent','bon','correct','cher'].includes(str(d.value))?str(d.value):'',
     photos: [], hash: null, barcode: null, src: {}, conf: {}, engine, created: Date.now(), updated: Date.now(), review: false};
   IDF.forEach(f=>{ w.src[f] = onl.has(f) ? 'etiquette' : 'ia'; const c = num(conf[f]); w.conf[f] = c!=null ? c : (onl.has(f) ? .9 : .75); });
   if(w.vintage && (w.vintage<1900 || w.vintage>YEAR())) w.vintage = null;
   return w;
 }
-const ESTF = ['aromas','style','prof','temp','decant','water','glass','drinkFrom','drinkTo','priceMin','priceMax','pairings','type','subregion','volume','lat','lon'];
+const ESTF = ['rating','ratingWhy','value','aromas','style','prof','temp','decant','water','glass','drinkFrom','drinkTo','priceMin','priceMax','pairings','type','subregion','volume','lat','lon'];
 const empty = v => v==null || v==='' || (Array.isArray(v)&&!v.length) || (typeof v==='object'&&!Array.isArray(v)&&!Object.keys(v).length);
 /* fusionne une nouvelle lecture dans une fiche existante, sans jamais écraser ce que Jean a saisi */
 function mergeInto(w, n){
@@ -593,6 +636,7 @@ function vScanRes(){
   const cAvg = Math.round(100*IDF.filter(f=>!empty(w[f])).reduce((s,f,i,a)=>s+(w.src[f]==='jean'?1:(w.conf[f]||0))/a.length,0));
   let h = `<div class="hdr"><button class="ib" data-act="back" aria-label="Retour">${I.back}</button><div class="ttl"><small>${esc(via)}</small><b>Résultat</b></div><span class="pill ${cAvg>=85?'ok':'warn'}">${cAvg} %</span></div>`;
   h += `<div class="hero"><div class="bottle">${big(w)}</div><div><div class="meta"><span class="dot" style="background:${wc(w)}"></span>${esc(typeName(w))}${w.kind==='spirit'?(w.region?' · '+esc(w.region):''):(w.appellation?' · '+esc(w.appellation):'')}</div><h1>${esc(title(w))}</h1><div class="sub">${esc([w.name&&w.producer?w.name:'', w.vintage].filter(Boolean).join(' · '))}</div></div></div>`;
+  h += verdictCard(w, false);
   if(match) h += `<button class="banner info" data-act="wine" data-id="${esc(match.id)}"><span style="color:#7FA7D9">${I.check}</span><span class="t"><b>Déjà dans tes vins</b><span>${esc(label(match))} · ${tastingsOf(match.id).length} dégustation${tastingsOf(match.id).length>1?'s':''}</span></span><span class="chev">${I.chev}</span></button>`;
   if(unc.length) h += `<div class="banner amb"><span style="color:var(--warn)">${I.pen}</span><span class="t"><b>${unc.length} champ${unc.length>1?'s':''} à vérifier</b><span>Touche un champ pour le valider ou le corriger. Ta correction servira aux prochains scans.</span></span></div>`;
   const fields = w.kind==='spirit' ? ['producer','name','category','age','cask','region','country','abv'].concat(w.vintage?['vintage']:[]) : ['producer','name','vintage','appellation','region','country','grapes','abv','color'];

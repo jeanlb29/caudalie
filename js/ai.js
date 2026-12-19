@@ -69,7 +69,10 @@ window.AI = (function(){
  "drink_to": 2032 ou null,
  "price_min": 15 ou null,
  "price_max": 20 ou null,
- "pairings": [{"dish": "plat", "why": "explication en une phrase"}]
+ "pairings": [{"dish": "plat", "why": "explication en une phrase"}],
+ "rating": note moyenne sur 5 que donnent habituellement les amateurs à ce vin (ce millésime si connu), à la manière de Vivino, ex. 3.9 ; sois réaliste (la plupart des vins sont entre 3.4 et 4.2) ; null si le vin est trop confidentiel pour l’estimer,
+ "rating_why": "une phrase : réputation du domaine, de la cuvée et du millésime",
+ "value": "excellent" | "bon" | "correct" | "cher" (rapport qualité-prix au prix habituel)
 }`;
   function labelPrompt(nImages, known){
     return `Tu es sommelier. ${nImages>1?`Voici ${nImages} photos de la même bouteille (étiquette puis contre-étiquette).`:'Voici la photo d’une étiquette de vin ou de spiritueux.'}
