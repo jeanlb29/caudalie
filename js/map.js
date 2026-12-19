@@ -249,7 +249,7 @@ function render(cam, flt, sel){
   const style = STY[flt.style] ? flt.style : 'points', ST = STY[style];
   const curPoly = fid==='world' ? null : countryPoly(fnode);
   parts.push(style==='points' ? dotsCam(P, flt, curPoly) : backdropCam(style, P, curPoly));
-  if(P.s >= 40){
+  if(P.s >= 40 && !flt.only){
     RIVERS.forEach(rv=>{
       const pts=rv.pts.map(P); if(!pts.some(([x,y])=>x>0&&x<BOXW&&y>0&&y<H)) return;
       parts.push(`<path d="M${pts.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' L')}" fill="none" stroke="${style==='grave'?'#6F8A90':'#3E6A8A'}" stroke-width="${style==='grave'?(P.s>900?2:1.2):(P.s>900?4:2.5)}" stroke-linecap="round" stroke-linejoin="round" opacity=".8"/>`);
@@ -261,6 +261,7 @@ function render(cam, flt, sel){
   const blobs=[];
   /* contour des appellations ouvertes (on voit leurs lieux-dits) */
   open.forEach(({id})=>{ const node=G[id]; if(node.lvl!=='appellation') return;
+    if(flt.only && !stats(id,flt).n) return;
     const pts = node.children.map(c=>P(G[c].ll));
     const cx=pts.reduce((a,p)=>a+p[0],0)/pts.length, cy=pts.reduce((a,p)=>a+p[1],0)/pts.length;
     const rx=Math.max(50, ...pts.map(p=>Math.abs(p[0]-cx)+38)), ry=Math.max(42, ...pts.map(p=>Math.abs(p[1]-cy)+34));
@@ -273,6 +274,7 @@ function render(cam, flt, sel){
   const world = P.s < 2.2;
   const enriched = show.map(c=>{ const ch=G[c]; const s=stats(c,flt); const p=P(ch.ll); return {c,ch,s,p}; })
     .filter(it=>it.p[0]>-5&&it.p[0]<BOXW+5&&it.p[1]>-5&&it.p[1]<H+5)
+    .filter(it=>!flt.only || it.s.n>0)
     .filter(it=>!(flt.kind!=='tout' && it.s.n===0 && (flt.kind==='vin' ? it.ch.spirit : !it.ch.spirit) && !world))
     .sort((a,b)=>(a.s.n>0)-(b.s.n>0));
   parts.push(washesCam(style, enriched, P));
