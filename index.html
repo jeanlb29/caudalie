@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E1013">
+<title>Caudalie</title>
+<meta name="claude:search" content="Application de sommellerie pour iPhone en mode sombre minéral : on photographie l’étiquette d’un vin ou d’un spiritueux, l’IA l’identifie, puis on le note dans un journal de dégustation avec roue des arômes. Ressemble à Vivino ou à un carnet de cave personnel. Les données restent sur l’appareil.">
+<meta name="description" content="Carnet de sommelier personnel : scanner d’étiquettes et journal de dégustation.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Caudalie">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/spacegrotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="stage">
+  <aside class="caption">
+    <div class="brand">Caudalie</div>
+    <p>Phase 1 : scanner d’étiquettes et journal de dégustation, avec de vraies données.</p>
+    <p class="muted">Sur iPhone, ouvre la page dans Safari puis « Partager › Sur l’écran d’accueil » pour l’installer comme une app.</p>
+  </aside>
+  <div class="phone" id="phone">
+    <div class="screen" id="screen"><div class="boot">Caudalie</div></div>
+    <nav class="tabs" id="tabs"></nav>
+    <div class="sheet-wrap" id="sheet"></div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+</div>
+<script src="js/ref.js"></script>
+<script src="js/db.js"></script>
+<script src="js/ai.js"></script>
+<script src="vendor/zxing.min.js" defer></script>
+<script src="js/app.js"></script>
+</body>
+</html>
