@@ -121,8 +121,8 @@ const STY = {
   aquarelle:{ font:'', river:'#5A86A6', riverFont:SERIF, label:'#F2F3F5', mute:'#9AA3AD', sib:'#6B737D' },
   points:{ font:'', river:'#5F8DAE', riverFont:'', label:'#F2F3F5', mute:'#9AA3AD', sib:'#6B737D' }
 };
-function backdrop(style, node, P, H){
-  const {cur, other} = landPaths(node, P);
+function backdrop(style, node, P, H, pre){
+  const {cur, other} = pre || landPaths(node, P);
   if(style==='atlas') return `<path d="${other}" fill="#1B1F25" stroke="#2C3239" stroke-width=".6" stroke-linejoin="round"/>${cur?`<path d="${cur}" fill="#232830" stroke="#4A525C" stroke-width=".9" stroke-linejoin="round"/>`:''}`;
   if(style==='grave') return `<defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><line x1="0" y1="0" x2="0" y2="5" stroke="#8C7C5E" stroke-width=".7" opacity=".55"/></pattern><pattern id="hatch2" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><line x1="0" y1="0" x2="0" y2="7" stroke="#6E6450" stroke-width=".6" opacity=".4"/></pattern></defs>
     <path d="${other}" fill="url(#hatch2)" stroke="#6E6450" stroke-width=".6" stroke-linejoin="round"/>${cur?`<path d="${cur}" fill="#B9A57F" fill-opacity=".09" stroke="#B9A57F" stroke-width="3.2" stroke-opacity=".14" stroke-linejoin="round"/><path d="${cur}" fill="url(#hatch)" stroke="#C9B68E" stroke-width="1" stroke-linejoin="round"/>`:''}`;
@@ -161,74 +161,166 @@ function placer(H){
   f.reserve=reserve; return f;
 }
 
-function render(id, flt, sel){
-  const node=G[id];
-  const H = id==='world' ? 210 : 330;
-  const P = makeProj(bboxOf(node), H);
-  const parts=[`<svg id="mapsvg" data-act="maptap" style="cursor:pointer" viewBox="0 0 ${BOXW} ${H}" role="img" aria-label="Carte : ${esc(node.name)}">`];
+/* ---------- caméra continue (Mercator, comme les cartes du téléphone) ---------- */
+const H = 300, RAD = Math.PI/180;
+const my = lat => Math.log(Math.tan(Math.PI/4 + Math.max(-85,Math.min(85,lat))*RAD/2))/RAD;
+const ilat = y => (2*Math.atan(Math.exp(y*RAD)) - Math.PI/2)/RAD;
+const SMIN = BOXW/360, SMAX = 6000, YMIN = my(-58), YMAX = my(84);
+function clamp(c){
+  const s = Math.max(SMIN, Math.min(SMAX, c.s)), hw = BOXW/2/s, hh = H/2/s;
+  const x = hw>=180 ? 0 : Math.max(-180+hw, Math.min(180-hw, c.x));
+  const y = 2*hh>=YMAX-YMIN ? (YMIN+YMAX)/2 + 8 : Math.max(YMIN+hh, Math.min(YMAX-hh, c.y));
+  return {x, y, s};
+}
+function proj(c){
+  const f = ([lon,lat]) => [(lon-c.x)*c.s+BOXW/2, (c.y-my(lat))*c.s+H/2];
+  f.inv = (px,py) => [c.x+(px-BOXW/2)/c.s, ilat(c.y-(py-H/2)/c.s)];
+  const a=f.inv(0,0), b=f.inv(BOXW,H);
+  f.bb=[a[0],b[1],b[0],a[1]]; f.s=c.s;
+  return f;
+}
+const BOX = {};
+const box = n => BOX[n.id] || (BOX[n.id] = bboxOf(n));
+/* caméra qui cadre un nœud */
+function fit(id){
+  const n = G[id] || G.world;
+  if(id==='world') return clamp({x:10, y:(YMIN+YMAX)/2, s:SMIN});
+  const bb = box(n), x0=bb[0], x1=bb[2], y0=my(bb[1]), y1=my(bb[3]);
+  return clamp({x:(x0+x1)/2, y:(y0+y1)/2, s:Math.min(BOXW/(x1-x0), H/(y1-y0))*.92});
+}
+/* niveau de détail : un nœud s'ouvre quand il devient assez grand à l'écran */
+const EXP = 115;
+function screenW(bb, P){ const a=P([bb[0],bb[1]]), b=P([bb[2],bb[3]]); return Math.max(b[0]-a[0], a[1]-b[1]); }
+const meets = (bb, V) => !(bb[2]<V[0] || bb[0]>V[2] || bb[3]<V[1] || bb[1]>V[3]);
+function lod(P){
+  const show=[], open=[], V=P.bb;
+  (function walk(id, d){
+    const n=G[id];
+    if(id==='world' || (n.children.length && screenW(box(n),P) >= EXP)){
+      open.push({id, d});
+      n.children.forEach(c=>{ const k=G[c]; if(!k.children.length || meets(box(k),V) || meets([k.ll[0]-.01,k.ll[1]-.01,k.ll[0]+.01,k.ll[1]+.01],V)) walk(c, d+1); });
+    } else show.push(id);
+  })('world', 0);
+  return {show, open};
+}
+/* nœud « où l'on est » : le plus profond des nœuds ouverts qui contient le centre */
+function focusOf(P, open){
+  const [lon,lat] = P.inv(BOXW/2, H/2);
+  let best='world', bd=0;
+  open.forEach(({id,d})=>{ if(d<=bd) return; const b=box(G[id]); if(lon>=b[0]&&lon<=b[2]&&lat>=b[1]&&lat<=b[3]){ best=id; bd=d; } });
+  return best;
+}
+function where(cam){ const P=proj(cam); return focusOf(P, lod(P).open); }
+
+/* points (style « Points ») pour n'importe quel cadrage */
+const RB = r => { let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9; for(const p of r){ if(p[0]<x0)x0=p[0]; if(p[0]>x1)x1=p[0]; if(p[1]<y0)y0=p[1]; if(p[1]>y1)y1=p[1]; } return {r,x0,x1,y0,y1}; };
+let ALLR = null;
+function dotsCam(P, flt, curPoly){
+  if(P.s < 4){
+    const g=GEO.world, out=[], hot={};
+    Object.entries(g.codes).forEach(([ch,iso])=>{ const id=BYPOLY[iso]; if(!id) return; const s=stats(id,flt); if(s.n) hot[ch] = G[id].spirit && !s.wines.some(w=>w.kind==='vin') ? COL.spirit : (s.color||COL.rouge); });
+    const r = Math.max(1.3, Math.min(3.4, g.step*P.s*.42));
+    g.rows.forEach((row,ri)=>{ for(let ci=0;ci<row.length;ci++){ const ch=row[ci]; if(ch==='.') continue;
+      const [x,y]=P([g.lon0+ci*g.step, g.lat0-ri*g.step]); if(x<-4||x>BOXW+4||y<-4||y>H+4) continue;
+      const c = hot[ch]; out.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(c?r*1.15:r).toFixed(1)}" fill="${c||'#363C45'}"${c?' fill-opacity=".85"':''}/>`); }});
+    return out.join('');
+  }
+  if(!ALLR){ ALLR=[]; Object.values(GEO.poly).forEach(rs=>rs.forEach(r=>ALLR.push(Object.assign(RB(r),{poly:rs})))); GEO.other.forEach(r=>ALLR.push(Object.assign(RB(r),{poly:null}))); }
+  const V=P.bb, rings=ALLR.filter(R=>!(R.x1<V[0]||R.x0>V[2]||R.y1<V[1]||R.y0>V[3]));
+  const step=BOXW/50, out=[];
+  for(let y=step/2; y<H; y+=step){ for(let x=step/2; x<BOXW; x+=step){
+    const [lon,lat]=P.inv(x,y); let hit=null;
+    for(const R of rings){ if(lon<R.x0||lon>R.x1||lat<R.y0||lat>R.y1) continue; if(pip(lon,lat,R.r)){ hit=R; break; } }
+    if(hit) out.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="1.85" fill="${curPoly && hit.poly===curPoly?'#3A414A':'#262B31'}"/>`);
+  }}
+  return out.join('');
+}
+function backdropCam(style, P, curPoly){
+  let other='', cur='';
+  if(P.s < 4) other = pathOf(GEO.land, P);
+  else { other = pathOf(GEO.other, P); Object.values(GEO.poly).forEach(rs=>{ if(rs===curPoly) cur = pathOf(rs, P); else other += pathOf(rs, P); }); }
+  return backdrop(style, null, P, H, {cur, other});
+}
+
+function render(cam, flt, sel){
+  cam = clamp(cam);
+  const P = proj(cam), {show, open} = lod(P), fid = focusOf(P, open), fnode = G[fid];
+  const parts=[`<svg id="mapsvg" data-act="maptap" style="cursor:pointer" viewBox="0 0 ${BOXW} ${H}" role="img" aria-label="Carte : ${esc(fnode.name)}">`];
   const style = STY[flt.style] ? flt.style : 'points', ST = STY[style];
-  parts.push(style==='points' ? dotsFor(node,P,H,flt) : backdrop(style,node,P,H));
-  if(id!=='world' && node.lvl!=='pays'){
+  const curPoly = fid==='world' ? null : countryPoly(fnode);
+  parts.push(style==='points' ? dotsCam(P, flt, curPoly) : backdropCam(style, P, curPoly));
+  if(P.s >= 40){
     RIVERS.forEach(rv=>{
       const pts=rv.pts.map(P); if(!pts.some(([x,y])=>x>0&&x<BOXW&&y>0&&y<H)) return;
-      parts.push(`<path d="M${pts.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' L')}" fill="none" stroke="${style==='grave'?'#6F8A90':'#3E6A8A'}" stroke-width="${style==='grave'?(node.lvl==='appellation'?2:1.2):(node.lvl==='appellation'?4:2.5)}" stroke-linecap="round" stroke-linejoin="round" opacity=".8"/>`);
+      parts.push(`<path d="M${pts.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' L')}" fill="none" stroke="${style==='grave'?'#6F8A90':'#3E6A8A'}" stroke-width="${style==='grave'?(P.s>900?2:1.2):(P.s>900?4:2.5)}" stroke-linecap="round" stroke-linejoin="round" opacity=".8"/>`);
       const m=pts.find(([x,y])=>x>30&&x<BOXW-60&&y>40&&y<H-30);
       if(m) parts.push(`<text x="${(m[0]+6).toFixed(1)}" y="${(m[1]).toFixed(1)}" font-size="10.5" font-style="italic" ${ST.riverFont?`font-family="${ST.riverFont}"`:''} fill="${ST.river}">${esc(rv.name)}</text>`);
     });
   }
   const place = placer(H);
-  if(node.lvl==='appellation'){
-    const pts = node.children.length ? node.children.map(c=>P(G[c].ll)) : [P(node.ll)];
+  const blobs=[];
+  /* contour des appellations ouvertes (on voit leurs lieux-dits) */
+  open.forEach(({id})=>{ const node=G[id]; if(node.lvl!=='appellation') return;
+    const pts = node.children.map(c=>P(G[c].ll));
     const cx=pts.reduce((a,p)=>a+p[0],0)/pts.length, cy=pts.reduce((a,p)=>a+p[1],0)/pts.length;
-    const rx=Math.min(150,Math.max(70, ...pts.map(p=>Math.abs(p[0]-cx)+38))), ry=Math.min(125,Math.max(60, ...pts.map(p=>Math.abs(p[1]-cy)+34)));
+    const rx=Math.max(50, ...pts.map(p=>Math.abs(p[0]-cx)+38)), ry=Math.max(42, ...pts.map(p=>Math.abs(p[1]-cy)+34));
     let d=''; for(let i=0;i<=24;i++){ const a=i/24*Math.PI*2, w=1+0.09*Math.sin(a*3+1)+0.06*Math.cos(a*5); d+=(i?'L':'M')+(cx+Math.cos(a)*rx*w).toFixed(1)+' '+(cy+Math.sin(a)*ry*w).toFixed(1); }
     const st=stats(id,flt); const c=nodeSpirit(node)?COL.spirit:(st.color||COL.rouge);
     const oc = style==='grave' ? '#C9B68E' : c;
-    parts.push(`<path d="${d}Z" fill="${oc}" fill-opacity="${style==='aquarelle'?.22:.09}" stroke="${oc}" stroke-width="1.5" stroke-dasharray="${node.children.length&&style!=='grave'?'0':'4 4'}"${style==='aquarelle'?' filter="url(#wc)"':''}/>`);
-    parts.push(`<text x="${cx.toFixed(1)}" y="${(cy-ry-8).toFixed(1)}" text-anchor="middle" font-family="${ST.font||'Space Grotesk'}" ${ST.font?'font-style="italic"':''} font-weight="700" font-size="15" fill="${ST.label}">${esc(node.name)}</text>`);
-    place(cx-40,cy-ry-22,'x'.repeat(14),15);
-  }
-  const sibs = (node.lvl==='appellation'||node.lvl==='sous-région') && node.parent && G[node.parent] ? G[node.parent].children.filter(c=>c!==id) : [];
-  const items = node.children.map(c=>({c,sib:false})).concat(sibs.map(c=>({c,sib:true})));
-  const enriched = items.map(it=>{ const ch=G[it.c]; const s=stats(it.c,flt); const p=P(ch.ll); return Object.assign(it,{ch,s,p}); })
+    parts.push(`<path d="${d}Z" fill="${oc}" fill-opacity="${style==='aquarelle'?.22:.09}" stroke="${oc}" stroke-width="1.5"${style==='aquarelle'?' filter="url(#wc)"':''}/>`);
+    blobs.push({name:node.name, x:cx, y:Math.max(16, cy-ry)});
+  });
+  const world = P.s < 2.2;
+  const enriched = show.map(c=>{ const ch=G[c]; const s=stats(c,flt); const p=P(ch.ll); return {c,ch,s,p}; })
     .filter(it=>it.p[0]>-5&&it.p[0]<BOXW+5&&it.p[1]>-5&&it.p[1]<H+5)
-    .filter(it=>!(flt.kind!=='tout' && it.s.n===0 && (flt.kind==='vin' ? it.ch.spirit : !it.ch.spirit) && node.id!=='world'))
+    .filter(it=>!(flt.kind!=='tout' && it.s.n===0 && (flt.kind==='vin' ? it.ch.spirit : !it.ch.spirit) && !world))
     .sort((a,b)=>(a.s.n>0)-(b.s.n>0));
-  parts.push(washes(style, enriched, id));
+  parts.push(washesCam(style, enriched, P));
   const labels=[];
-  enriched.forEach(it=>{ if(it.s.n>0&&!it.sib) place.reserve(it.p[0],it.p[1],6); });
+  enriched.forEach(it=>{ if(it.s.n>0) place.reserve(it.p[0],it.p[1],6); });
   enriched.slice().sort((a,b)=>b.s.n-a.s.n).forEach(it=>{
-    const {ch,s,p}=it; const hot=s.n>0 && !it.sib; const size = hot?11.5:10.5;
-    if(id==='world' && !hot) return;
+    const {ch,s,p}=it; const hot=s.n>0; const size = hot?11.5:10.5;
+    if(world && !hot) return;
     const lab = place(p[0],p[1],ch.name,size, hot);
     if(lab) labels.push({it,lab,hot,size});
   });
+  const blobTxt = blobs.map(bl=>{ const lb = place(bl.x, bl.y, bl.name, 14); return lb ? `<text x="${lb.x.toFixed(1)}" y="${lb.y.toFixed(1)}" text-anchor="${lb.a}" font-family="${ST.font||'Space Grotesk'}" ${ST.font?'font-style="italic"':''} font-weight="700" font-size="14" fill="${ST.label}" pointer-events="none">${esc(bl.name)}</text>` : ''; }).join('');
   enriched.forEach(it=>{
     const {ch,s,p}=it; const x=p[0].toFixed(1), y=p[1].toFixed(1);
     const c = ch.spirit ? COL.spirit : (s.color||COL.rouge);
-    const isSel = sel===ch.id;
     const act = ch.children.length ? 'zoom' : 'pick';
-    let g=`<g class="mk" data-kind="${act}" data-id="${esc(ch.id)}" data-x="${x}" data-y="${y}" data-hot="${s.n>0&&!it.sib?1:0}">`;
-    if(s.n>0 && !it.sib){
-      const r = id==='world' ? 5+Math.min(s.n,10)*0.7 : 9+Math.min(s.n,6)*1.6;
+    let g=`<g class="mk" data-kind="${act}" data-id="${esc(ch.id)}" data-x="${x}" data-y="${y}" data-hot="${s.n>0?1:0}">`;
+    if(s.n>0){
+      const r = world ? 5+Math.min(s.n,10)*0.7 : 9+Math.min(s.n,6)*1.6;
       if(style==='points') g+=`<circle cx="${x}" cy="${y}" r="${r.toFixed(1)}" fill="${c}" fill-opacity=".2"/>`;
-      g+=`<circle cx="${x}" cy="${y}" r="${id==='world'?4:5.5}" fill="${c}" stroke="${style==='grave'?'#E6D7B5':'#0E1013'}" stroke-width="${style==='grave'?1.2:1.5}"/>`;
-      if(id!=='world' && node.lvl!=='appellation') g+=`<text x="${x}" y="${(+y+3.5).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#0E1013">${s.n>9?'':s.n}</text>`;
+      g+=`<circle cx="${x}" cy="${y}" r="${world?4:5.5}" fill="${c}" stroke="${style==='grave'?'#E6D7B5':'#0E1013'}" stroke-width="${style==='grave'?1.2:1.5}"/>`;
+      if(!world && ch.children.length) g+=`<text x="${x}" y="${(+y+3.5).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#0E1013">${s.n>9?'':s.n}</text>`;
     } else {
-      g+=`<circle cx="${x}" cy="${y}" r="${it.sib?3:3.5}" fill="${style==='grave'?'#15140F':'#14171B'}" stroke="${style==='grave'?'#8C7C5E':ch.spirit?'#8A6A45':'#7D8590'}" stroke-width="${style==='grave'?1:1.5}"/>`;
+      g+=`<circle cx="${x}" cy="${y}" r="3.5" fill="${style==='grave'?'#15140F':'#14171B'}" stroke="${style==='grave'?'#8C7C5E':ch.spirit?'#8A6A45':'#7D8590'}" stroke-width="${style==='grave'?1:1.5}"/>`;
     }
-    if(isSel) g+=`<circle cx="${x}" cy="${y}" r="13" fill="none" stroke="#F2F3F5" stroke-width="2"/>`;
-    g+='</g>';
-    parts.push(g);
+    if(sel===ch.id) g+=`<circle cx="${x}" cy="${y}" r="13" fill="none" stroke="#F2F3F5" stroke-width="2"/>`;
+    parts.push(g+'</g>');
   });
   labels.forEach(({it,lab,hot,size})=>{
     if(lab.lead) parts.push(`<line x1="${lab.lead[0].toFixed(1)}" y1="${lab.lead[1].toFixed(1)}" x2="${lab.lead[2].toFixed(1)}" y2="${lab.lead[3].toFixed(1)}" stroke="${style==='grave'?'#8C7C5E':'#5E6670'}" stroke-width="1"/>`);
     const lvlItal = ST.font || (style!=='points' && ['région','sous-région','pays'].includes(it.ch.lvl));
-    parts.push(`<text x="${lab.x.toFixed(1)}" y="${lab.y.toFixed(1)}" text-anchor="${lab.a}" font-size="${size+(ST.font?1:0)}" ${ST.font?`font-family="${ST.font}"`:''} ${lvlItal&&style!=='points'&&!ST.font?`font-family="${SERIF}" font-style="italic"`:''} ${hot?`font-weight="600" fill="${ST.label}"`:'fill="'+(it.sib?ST.sib:ST.mute)+'"'} pointer-events="none">${esc(it.ch.name)}</text>`);
+    parts.push(`<text x="${lab.x.toFixed(1)}" y="${lab.y.toFixed(1)}" text-anchor="${lab.a}" font-size="${size+(ST.font?1:0)}" ${ST.font?`font-family="${ST.font}"`:''} ${lvlItal&&style!=='points'&&!ST.font?`font-family="${SERIF}" font-style="italic"`:''} ${hot?`font-weight="600" fill="${ST.label}"`:'fill="'+ST.mute+'"'} pointer-events="none">${esc(it.ch.name)}</text>`);
   });
-  parts.push('</svg>');
+  parts.push(blobTxt, '</svg>');
   return parts.join('');
 }
+function washesCam(style, items, P){
+  if(style!=='aquarelle' && style!=='atlas') return '';
+  const w = P.s < 2.2;
+  return items.filter(it=>it.s.n>0).map(it=>{
+    const c = it.ch.spirit ? COL.spirit : (it.s.color||COL.rouge);
+    const r = (w ? 10 : 26) + Math.min(it.s.n,8)*(w?1.4:3.5);
+    const [x,y] = it.p;
+    return style==='aquarelle'
+      ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${c}" fill-opacity=".34" filter="url(#wc)"/>`
+      : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(r*.8).toFixed(1)}" fill="${c}" fill-opacity=".1"/>`;
+  }).join('');
+}
 
-return {render, stats, anc, inNode, setData};
+return {render, stats, anc, inNode, setData, fit, clamp, where, proj, H, W:BOXW, my, ilat};
 })();

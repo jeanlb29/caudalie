@@ -20,7 +20,7 @@ const S = {
   set:{ key:'', pref:'fast', models:null, scale:'100', people:[], lastBackup:null, scans:{d:'',n:0} },
   scan:{ mode:'etiq', busy:false, steps:[], step:0, photo:null },
   draft:null, ts:null, edit:null, pendingCode:null, engine:null,
-  cseg:'carte', map:{id:'world', sel:null, kind:'tout', mode:'goutes'}, profBy:'n',
+  cseg:'carte', map:{id:'world', sel:null, kind:'tout', mode:'goutes', cam:null}, profBy:'n',
   L:{done:{}, levels:{}, quiz:{}, blind:[]}, F:{}, lq:{}, aq:'', gq:'', vsel:null, quiz:null, dailyQ:null, daily:null
 };
 let W = new Map(), T = [], E = [], Q = [];
@@ -816,7 +816,8 @@ const PG = id => PLACES.G[id];
 const lvlName = n => n.lvl==='monde' ? 'Monde' : cap(n.lvl);
 function vCarte(){
   places();
-  if(S.map.id && !PG(S.map.id)) { S.map.id='world'; S.map.sel=null; }
+  if(S.map.id && !PG(S.map.id)) { S.map.id='world'; S.map.sel=null; S.map.cam=null; }
+  if(!S.map.cam){ S.map.cam = MAP.fit(S.map.id); S.map.id = MAP.where(S.map.cam); }
   if(S.map.sel && !PG(S.map.sel)) S.map.sel=null;
   let h = hdr('Carte',{right:`<div class="tg"><button class="${S.cseg==='carte'?'on':''}" data-act="cseg" data-v="carte">Carte</button><button class="${S.cseg==='profil'?'on':''}" data-act="cseg" data-v="profil">Mon profil</button></div>`});
   return h + (S.cseg==='carte' ? mapView() : profileView());
@@ -832,9 +833,9 @@ function mapView(){
     <div class="tg"><button class="${M.mode==='goutes'?'on':''}" data-act="mmode" data-v="goutes">Goûtés</button><button class="${M.mode==='tous'?'on':''}" data-act="mmode" data-v="tous">Tous mes vins</button></div></div>`;
   const li = Math.max(0, LEVELS_MAP.indexOf(node.lvl==='distillerie'?'lieu':node.lvl));
   M.style = S.set.mapStyle || 'atlas';
-  h += `<div class="mapbox" id="mapbox"${M.style==='grave'?' style="background:#17150F"':''}>${MAP.render(M.id, M, M.sel)}
-    <div class="zl"><button data-act="mapin" aria-label="Zoomer">+</button><button data-act="mapup" aria-label="Dézoomer" ${M.id==='world'?'disabled style="opacity:.35"':''}>−</button></div>
-    ${M.id==='world'?'<div class="hint">Pince à deux doigts ou touche un pays</div>':''}
+  h += `<div class="mapbox" id="mapbox"${M.style==='grave'?' style="background:#17150F"':''}>${MAP.render(M.cam, M, M.sel)}
+    <div class="zl"><button data-act="mapin" aria-label="Zoomer">+</button><button data-act="mapup" aria-label="Dézoomer">−</button></div>
+    ${M.id==='world'?'<div class="hint">Glisse, pince, ou touche un point</div>':''}
     <div class="lvl">${LEVELS_MAP.map((l,i)=>`<i class="${i<=li?'on':''}"></i>`).join('')}<span style="margin-left:4px">${lvlName(node)}</span></div></div>
     <div class="chips scroll pad" style="margin-top:10px">${[['atlas','Atlas'],['grave','Gravure'],['aquarelle','Aquarelle'],['points','Points']].map(([k,l])=>`<button class="chip sm ${M.style===k?'on':''}" data-act="mstyle" data-v="${k}">${l}</button>`).join('')}</div>`;
   const unplaced = [...W.values()].filter(w=>!PL[w.id] && (M.mode==='tous' || tastingsOf(w.id).length));
@@ -854,25 +855,50 @@ function mapView(){
     : `<div class="empty">Rien ${M.mode==='tous'?'':'de goûté '}ici${M.kind!=='tout'?' avec ce filtre':''}.${focus.lvl!=='lieu'&&focus.lvl!=='distillerie'?' Les points creux montrent ce qui reste à découvrir.':''}</div>`;
   return h + '</div>';
 }
-function mapZoom(id, x, y, keepOrigin){
-  const svg=$('#mapsvg');
-  if(!svg){ S.map.id=id; S.map.sel=null; render(); return; }
-  const vb=svg.viewBox.baseVal;
-  if(!keepOrigin) svg.style.transformOrigin=`${(x/vb.width*100).toFixed(1)}% ${(y/vb.height*100).toFixed(1)}%`;
-  svg.style.transform='scale(2.8)'; svg.style.opacity='0';
-  setTimeout(()=>{ S.map.id=id; S.map.sel=null; render(); const n=$('#mapsvg'); if(!n) return; n.style.transition='none'; n.style.transform='scale(.82)'; n.style.opacity='0'; n.getBoundingClientRect(); n.style.transition=''; n.style.transform='none'; n.style.opacity='1'; }, 300);
+/* ---------- déplacements de la caméra ---------- */
+let flying = 0;
+function mapSvg(){ const box=$('#mapbox'), old=$('#mapsvg'); if(!box||!old) return; old.outerHTML = MAP.render(S.map.cam, S.map, S.map.sel); }
+/* vol animé d'un cadrage à l'autre (zoom en échelle logarithmique) */
+function flyTo(cam2, after){
+  const c1 = Object.assign({}, S.map.cam), c2 = MAP.clamp(cam2), id = ++flying;
+  if(!$('#mapsvg')){ S.map.cam=c2; S.map.id=MAP.where(c2); render(); return; }
+  const l1=Math.log(c1.s), l2=Math.log(c2.s), T0=performance.now(), D=Math.min(900, 380+Math.abs(l2-l1)*70);
+  const ease = t => t<.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2;
+  (function step(now){
+    if(id!==flying) return;
+    const t = Math.min(1,(now-T0)/D), e = ease(t), s = Math.exp(l1+(l2-l1)*e);
+    /* le centre suit l'échelle pour un zoom naturel */
+    const k = Math.abs(l2-l1)<1e-6 ? e : (1/c1.s - 1/s)/(1/c1.s - 1/c2.s);
+    S.map.cam = {x:c1.x+(c2.x-c1.x)*k, y:c1.y+(c2.y-c1.y)*k, s};
+    mapSvg();
+    if(t<1) requestAnimationFrame(step); else { S.map.cam=c2; S.map.id=MAP.where(c2); render(); if(after) after(); }
+  })(T0);
 }
-function mapUp(){
-  const p=PG(S.map.id).parent; if(!p) return;
-  const svg=$('#mapsvg');
-  if(svg){ svg.style.transformOrigin='50% 50%'; svg.style.transform='scale(.6)'; svg.style.opacity='0'; }
-  setTimeout(()=>{ S.map.sel=S.map.id; S.map.id=p; render(); const n=$('#mapsvg'); if(!n) return; n.style.transition='none'; n.style.transform='scale(1.4)'; n.style.opacity='0'; n.getBoundingClientRect(); n.style.transition=''; n.style.transform='none'; n.style.opacity='1'; }, 260);
+function zoomBy(f, vx, vy){
+  const c=S.map.cam, x=vx==null?MAP.W/2:vx, y=vy==null?MAP.H/2:vy;
+  const lon=c.x+(x-MAP.W/2)/c.s, my=c.y-(y-MAP.H/2)/c.s, s=c.s*f;
+  flyTo({x:lon-(x-MAP.W/2)/s, y:my+(y-MAP.H/2)/s, s});
 }
+function mapGoNode(id){ S.map.sel=null; flyTo(MAP.fit(id)); }
 function mapTo(nodeId){
   const n = PG(nodeId); if(!n) return;
   S.cseg='carte'; S.map.kind='tout';
-  if(n.children.length){ S.map.id=n.id; S.map.sel=null; } else { S.map.id=n.parent||'world'; S.map.sel=n.id; }
+  S.map.cam = MAP.fit(n.children.length ? n.id : (n.parent||'world'));
+  if(!n.children.length) S.map.cam = MAP.clamp(Object.assign(MAP.fit(n.parent||'world'), {x:n.ll[0], y:MAP.my(n.ll[1])}));
+  S.map.id = MAP.where(S.map.cam); S.map.sel = n.children.length ? null : n.id;
   S.tab='carte'; S.stack=[]; render(true);
+}
+/* touche sur la carte : un point ouvre son niveau, un lieu se sélectionne */
+let lastTap = 0;
+function mapTap(cx, cy){
+  const svg=$('#mapsvg'); if(!svg) return;
+  const r=svg.getBoundingClientRect(), k=MAP.W/r.width, x=(cx-r.left)*k, y=(cy-r.top)*k;
+  let best=null, bd=1e9; svg.querySelectorAll('.mk').forEach(g=>{ const d=Math.hypot(+g.dataset.x-x,+g.dataset.y-y)-(g.dataset.hot==='1'?6:0); if(d<bd){ bd=d; best=g; } });
+  const now=Date.now(), dbl = now-lastTap<320; lastTap = now;
+  if(dbl){ zoomBy(2.2, x, y); return; }
+  if(!best || bd>24) { if(S.map.sel){ S.map.sel=null; render(); } return; }
+  if(best.dataset.kind==='zoom') mapGoNode(best.dataset.id);
+  else { S.map.sel = S.map.sel===best.dataset.id?null:best.dataset.id; render(); }
 }
 function sheetUnplaced(){
   const list = [...W.values()].filter(w=>!PL[w.id]);
@@ -1344,16 +1370,11 @@ document.addEventListener('click', async e=>{
     case 'mkind': S.map.kind=v; render(); break;
     case 'mstyle': S.set.mapStyle=v; saveSet(); render(); break;
     case 'mmode': S.map.mode=v; render(); break;
-    case 'mapgo': S.map.id=id; S.map.sel=null; render(); break;
-    case 'maptap': { const r=el.getBoundingClientRect(), vb=el.viewBox.baseVal, k=vb.width/r.width; const x=(e.clientX-r.left)*k, y=(e.clientY-r.top)*k;
-      let best=null, bd=1e9; el.querySelectorAll('.mk').forEach(g=>{ const d=Math.hypot(+g.dataset.x-x,+g.dataset.y-y)-(g.dataset.hot==='1'?6:0); if(d<bd){ bd=d; best=g; } });
-      if(!best || bd>28) break;
-      if(best.dataset.kind==='zoom') mapZoom(best.dataset.id, +best.dataset.x, +best.dataset.y); else { S.map.sel = S.map.sel===best.dataset.id?null:best.dataset.id; render(); }
-      break; }
-    case 'zoomchip': { const svg=$('#mapsvg'); const g=svg&&[...svg.querySelectorAll('.mk')].find(x=>x.dataset.id===id); mapZoom(id, g?+g.dataset.x:179, g?+g.dataset.y:150); break; }
+    case 'mapgo': mapGoNode(id); break;
+    case 'zoomchip': mapGoNode(id); break;
     case 'pick': S.map.sel = S.map.sel===id?null:id; render(); break;
-    case 'mapin': { const kids=PG(S.map.id).children.map(c=>({c,s:MAP.stats(c,S.map)})).filter(x=>x.s.n>0 && PG(x.c).children.length).sort((a,b)=>b.s.n-a.s.n); if(kids[0]){ const svg=$('#mapsvg'); const g=svg&&[...svg.querySelectorAll('.mk')].find(x=>x.dataset.id===kids[0].c); mapZoom(kids[0].c, g?+g.dataset.x:179, g?+g.dataset.y:150); } else toast(PG(S.map.id).children.length?'Rien de goûté plus bas : touche un point pour zoomer':'Niveau le plus fin atteint'); break; }
-    case 'mapup': mapUp(); break;
+    case 'mapin': zoomBy(2.2); break;
+    case 'mapup': zoomBy(1/2.2); break;
     case 'mapto': { places(); const n = PL[id]; if(n) mapTo(n); else toast('Origine inconnue : complète la fiche ou localise-la depuis la carte'); break; }
     case 'unplaced': sheetUnplaced(); break;
     case 'locateall': { const list=[...W.values()].filter(w=>!PL[w.id]); closeSheet(); toast('Localisation en cours…'); const n=await locateWines(list); render(); toast(n?`${n} vin${n>1?'s':''} localisé${n>1?'s':''}`:'Aucun vin localisé'); break; }
@@ -1484,53 +1505,68 @@ document.addEventListener('submit', async e=>{
 document.addEventListener('keydown', e=>{ if(e.key==='Escape'){ if($('#sheet').classList.contains('open')) closeSheet(); else if(S.stack.length){ if(top().t==='taste') S.ts=null; pop(); } } });
 addEventListener('online', ()=>{ runQueue(); if(S.tab==='scan') render(); });
 
-/* ---------- pincement sur la carte : zoom d'un niveau ---------- */
-let pz = null;
-const tdist=(a,b)=>Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
-function pinchStart(cx,cy){
-  const svg=$('#mapsvg'); if(!svg) return null;
-  const r=svg.getBoundingClientRect();
-  svg.style.transition='none';
-  svg.style.transformOrigin=`${cx-r.left}px ${cy-r.top}px`;
-  return {svg, r, cx, cy, s:1};
+/* ---------- carte : glisser et pincer en continu ---------- */
+const PTR = new Map();
+let GS = null;   // geste en cours
+function gsBase(){ const pts=[...PTR.values()]; const m=pts.length>1?{x:(pts[0].x+pts[1].x)/2,y:(pts[0].y+pts[1].y)/2}:pts[0]; const d=pts.length>1?Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y):0; GS.b={t:GS.t.slice(), sc:GS.sc, m, d}; }
+function gsApply(){ const svg=$('#mapsvg'); if(svg){ svg.style.transformOrigin='0 0'; svg.style.transform=`translate(${GS.t[0]}px,${GS.t[1]}px) scale(${GS.sc})`; } }
+/* applique le geste à la caméra et redessine la carte (pendant ou à la fin du geste) */
+function gsCommit(final){
+  const c=S.map.cam, k=MAP.W/GS.w;
+  const tx=GS.t[0]*k, ty=GS.t[1]*k, sc=GS.sc;
+  const vx=(MAP.W/2-tx)/sc, vy=(MAP.H/2-ty)/sc;
+  S.map.cam = MAP.clamp({x:c.x+(vx-MAP.W/2)/c.s, y:c.y-(vy-MAP.H/2)/c.s, s:c.s*sc});
+  GS.t=[0,0]; GS.sc=1; GS.last=performance.now();
+  if(final){ S.map.id=MAP.where(S.map.cam); render(); }
+  else { mapSvg(); if(PTR.size) gsBase(); }
 }
-function pinchMove(z, s){ z.s=Math.max(.45,Math.min(4,s)); z.svg.style.transform=`scale(${z.s})`; }
-function pinchEnd(z){
-  const svg=z.svg; svg.style.transition='';
-  if(z.s>1.5){
-    const vb=svg.viewBox.baseVal, k=vb.width/z.r.width, x=(z.cx-z.r.left)*k, y=(z.cy-z.r.top)*k;
-    let best=null, bd=1e9;
-    svg.querySelectorAll('.mk').forEach(g=>{ if(g.dataset.kind!=='zoom') return; const d=Math.hypot(+g.dataset.x-x,+g.dataset.y-y)-(g.dataset.hot==='1'?30:0); if(d<bd){ bd=d; best=g; } });
-    if(best){ mapZoom(best.dataset.id, +best.dataset.x, +best.dataset.y, true); return; }
-    let leaf=null, ld=1e9; svg.querySelectorAll('.mk').forEach(g=>{ const d=Math.hypot(+g.dataset.x-x,+g.dataset.y-y); if(d<ld){ ld=d; leaf=g; } });
-    svg.style.transform='none';
-    if(leaf){ S.map.sel=leaf.dataset.id; render(); } toast('Niveau le plus fin atteint');
-    return;
-  }
-  if(z.s<.75 && PG(S.map.id).parent){ mapUp(); return; }
-  svg.style.transform='none';
+document.addEventListener('pointerdown', e=>{
+  const box = e.target.closest && e.target.closest('#mapbox'); if(!box || e.target.closest('.zl')) return;
+  flying++;  // interrompt un vol en cours
+  PTR.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  if(!GS){ const r=box.getBoundingClientRect(); GS={w:r.width, t:[0,0], sc:1, moved:0, x0:e.clientX, y0:e.clientY, last:performance.now(), raf:0}; }
+  gsBase();
+});
+document.addEventListener('pointermove', e=>{
+  if(!GS || !PTR.has(e.pointerId)) return;
+  PTR.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  const pts=[...PTR.values()], b=GS.b;
+  const m = pts.length>1 ? {x:(pts[0].x+pts[1].x)/2, y:(pts[0].y+pts[1].y)/2} : pts[0];
+  let sc = b.sc;
+  if(pts.length>1 && b.d>0) sc = b.sc*Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y)/b.d;
+  const c=S.map.cam, smax=6000/c.s, smin=(MAP.W/360)/c.s; sc=Math.max(smin*.8, Math.min(smax*1.2, sc));
+  const r=$('#mapbox').getBoundingClientRect(), ox=r.left, oy=r.top;
+  const u = [(b.m.x-ox-b.t[0])/b.sc, (b.m.y-oy-b.t[1])/b.sc];
+  GS.t=[m.x-ox-sc*u[0], m.y-oy-sc*u[1]]; GS.sc=sc;
+  GS.moved = Math.max(GS.moved, Math.hypot(e.clientX-GS.x0, e.clientY-GS.y0), pts.length>1?99:0);
+  gsApply();
+  /* redessine en cours de geste pour garder une carte nette */
+  if(!GS.raf && performance.now()-GS.last>70 && (Math.abs(Math.log(GS.sc))>.02 || Math.hypot(GS.t[0],GS.t[1])>3)) GS.raf=requestAnimationFrame(()=>{ if(GS){ GS.raf=0; gsCommit(false); } });
+});
+function ptrEnd(e){
+  if(!GS || !PTR.has(e.pointerId)) return;
+  PTR.delete(e.pointerId);
+  if(PTR.size){ gsBase(); return; }
+  const g=GS; GS=null; if(g.raf) cancelAnimationFrame(g.raf);
+  if(g.moved<8 && e.type==='pointerup'){ const svg=$('#mapsvg'); if(svg) svg.style.transform=''; mapTap(e.clientX, e.clientY); return; }
+  GS=g; gsCommit(true); GS=null;
 }
-document.addEventListener('touchstart',e=>{
-  if(e.touches.length!==2 || !e.target.closest('#mapbox')) return;
-  const [a,b]=e.touches; e.preventDefault();
-  pz=pinchStart((a.clientX+b.clientX)/2,(a.clientY+b.clientY)/2); if(pz) pz.d0=tdist(a,b);
-},{passive:false});
-document.addEventListener('touchmove',e=>{
-  if(!pz || e.touches.length!==2) return;
-  e.preventDefault(); pinchMove(pz, tdist(e.touches[0],e.touches[1])/pz.d0);
-},{passive:false});
-document.addEventListener('touchend',e=>{ if(pz && e.touches.length<2){ const z=pz; pz=null; pinchEnd(z); } });
-document.addEventListener('touchcancel',()=>{ if(pz){ pz.svg.style.transition=''; pz.svg.style.transform='none'; pz=null; } });
+document.addEventListener('pointerup', ptrEnd);
+document.addEventListener('pointercancel', ptrEnd);
 ['gesturestart','gesturechange'].forEach(t=>document.addEventListener(t,e=>{ if(e.target.closest && e.target.closest('#mapbox')) e.preventDefault(); },{passive:false}));
-/* pincement au pavé tactile (ordinateur) */
-let wz=null, wt=null;
+/* pavé tactile ou molette (ordinateur) : défiler déplace, pincer (ou Ctrl) zoome */
+let wt=null;
 document.addEventListener('wheel',e=>{
-  if(!e.ctrlKey || !e.target.closest('#mapbox')) return;
-  e.preventDefault();
-  if(!wz) wz=pinchStart(e.clientX,e.clientY);
-  if(!wz) return;
-  pinchMove(wz, wz.s*Math.exp(-e.deltaY/100));
-  clearTimeout(wt); wt=setTimeout(()=>{ const z=wz; wz=null; pinchEnd(z); }, 180);
+  if(!e.target.closest || !e.target.closest('#mapbox')) return;
+  e.preventDefault(); flying++;
+  const svg=$('#mapsvg'); if(!svg) return;
+  const r=svg.getBoundingClientRect(), k=MAP.W/r.width, c=S.map.cam;
+  if(e.ctrlKey){ const x=(e.clientX-r.left)*k, y=(e.clientY-r.top)*k, f=Math.exp(-e.deltaY/120);
+    const lon=c.x+(x-MAP.W/2)/c.s, my=c.y-(y-MAP.H/2)/c.s, s=c.s*f;
+    S.map.cam=MAP.clamp({x:lon-(x-MAP.W/2)/s, y:my+(y-MAP.H/2)/s, s}); }
+  else S.map.cam=MAP.clamp({x:c.x+e.deltaX*k/c.s, y:c.y-e.deltaY*k/c.s, s:c.s});
+  mapSvg();
+  clearTimeout(wt); wt=setTimeout(()=>{ S.map.id=MAP.where(S.map.cam); render(); }, 220);
 },{passive:false});
 
 /* ================= DÉMARRAGE ================= */
