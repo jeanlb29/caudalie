@@ -1,7 +1,7 @@
 /* Caudalie — phase 1 : scanner et journal de dégustation. Données enregistrées sur l'appareil. */
 {
 const {COL, COLNAME, TYPES, WHEEL, ROBE, MOUTH, OCCASIONS, APPS, GRAPES, PROFILES, SERVED, profileKey} = REF;
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const $ = s => document.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
@@ -21,7 +21,8 @@ const S = {
   scan:{ mode:'etiq', busy:false, steps:[], step:0, photo:null },
   draft:null, ts:null, edit:null, pendingCode:null, engine:null,
   cseg:'carte', map:{id:'world', sel:null, kind:'tout', mode:'goutes', cam:null}, profBy:'n',
-  L:{done:{}, levels:{}, quiz:{}, blind:[]}, F:{}, lq:{}, aq:'', gq:'', vsel:null, quiz:null, dailyQ:null, daily:null
+  L:{done:{}, levels:{}, quiz:{}, blind:[]}, F:{}, lq:{}, aq:'', gq:'', vsel:null, quiz:null, dailyQ:null, daily:null,
+  acc:{seg:'plat', q:'', cats:[], wine:null, menu:['','','',''], ai:{}, busy:null}
 };
 let W = new Map(), T = [], E = [], Q = [];
 
@@ -241,7 +242,7 @@ function vWine(v){
   const vq = LEARN.vintOf(w); if(vq) id.push(['Millésime '+w.vintage, vq.l+' en '+vq.row, '']);
   h += `<div class="sec"><div class="sh">Identité <button data-act="mapto" data-id="${esc(w.id)}">${I.pin} Voir sur la carte</button></div><div class="kv">${id.filter(r=>r[1]).map(([k,v,f])=>`<span>${k}</span><span>${esc(v)}${f?src(f):''}</span>`).join('')||'<span>—</span><span></span>'}</div></div>`;
   if(w.temp||w.decant||w.glass||w.water) h += `<div class="sec"><div class="sh">Service <span class="pill">estimation</span></div></div><div class="tiles" style="padding-top:10px"><div class="tile"><b style="font-size:18px">${esc(w.temp||'—')}</b><span>température</span></div>${w.kind==='spirit'?`<div class="tile"><b style="font-size:15px;white-space:normal">${esc(w.water||'Pur')}</b><span>avec de l’eau ?</span></div>`:`<div class="tile"><b style="font-size:18px">${esc(w.decant||'—')}</b><span>en carafe</span></div>`}<div class="tile"><b style="font-size:15px;white-space:normal">${esc(w.glass||'—')}</b><span>verre</span></div></div>`;
-  if(arr(w.pairings).length) h += `<div class="sec"><div class="sh">Accords suggérés <span class="pill">estimation</span></div><div class="pad" style="padding:0">${w.pairings.map(p=>`<div class="row"><span class="m"><b>${esc(p.dish)}</b><em>${esc(p.why)}</em></span></div>`).join('')}</div></div>`;
+  if(arr(w.pairings).length) h += `<div class="sec"><div class="sh">Accords suggérés <button data-act="accfrom" data-id="${esc(w.id)}">Plus d’accords</button></div><div class="pad" style="padding:0">${w.pairings.map(p=>`<div class="row"><span class="m"><b>${esc(p.dish)}</b><em>${esc(p.why)}</em></span></div>`).join('')}</div></div>`;
   if(!arr(w.aromas).length && !w.drinkTo) h += `<div class="stack"><button class="btn alt" data-act="complete" data-id="${esc(w.id)}">${I.spark} Compléter la fiche avec l’IA</button></div>`;
   h += `<div class="sec"><div class="sh">Mes dégustations ${ts.length?`<span class="score" style="font-size:15px">moy. ${fmtScore(avg(ts.map(t=>t.score)))}</span>`:''}</div>
     ${ts.length ? ts.map(t=>`<button class="row" data-act="tasting" data-id="${esc(t.id)}"><span class="m"><b>${fd(t.date)} · ${t.mode==='guidé'?'guidée':'rapide'}${arr(t.with).length?' · avec '+esc(t.with.join(', ')):''}</b>${t.note?`<em>${esc(t.note)}</em>`:''}${t.dish?`<span>Avec ${esc(t.dish)}${t.accord?' · accord '+t.accord:''}</span>`:''}</span><span class="score">${fmtScore(t.score)}</span><span class="chev">${I.chev}</span></button>`).join('') : `<div class="empty">Pas encore dégusté.</div>`}</div>`;
@@ -717,7 +718,7 @@ function vSettings(){
     <div class="stack"><button class="btn alt" data-act="backup">Sauvegarder dans iCloud Drive</button><button class="btn alt" data-act="csv">Exporter le journal en tableur (CSV)</button>
     <label class="btn alt" style="position:relative;overflow:hidden">Importer une sauvegarde<input type="file" accept=".json,application/json" data-in="import" style="position:absolute;inset:0;opacity:0"></label>
     <button class="btn alt" data-act="wipe" style="color:var(--rouge)">Effacer toutes les données</button></div>`;
-  h += `<p class="note">Caudalie ${VERSION} · phase 3 (scanner, journal, carte, apprendre). Seule la photo d’étiquette est envoyée à l’IA ; tout le reste reste sur cet appareil.</p>`;
+  h += `<p class="note">Caudalie ${VERSION} · phase 3 (scanner, journal, carte, apprendre, accords). Seule la photo d’étiquette est envoyée à l’IA ; tout le reste reste sur cet appareil.</p>`;
   return h;
 }
 function vKeyHelp(){
@@ -1318,6 +1319,119 @@ function vBlindRes(v){
   return h;
 }
 
+
+/* ================= ACCORDS ================= */
+const COURSES = ['Entrée','Plat','Fromage','Dessert'];
+const accSegs = [['plat','Plat → vin'],['vin','Vin → plat'],['menu','Menu']];
+const accScorePill = s => `<span class="pill ${s>=80?'ok':s>=65?'':'warn'}">${s} %</span>`;
+function accCats(){ const A=S.acc, ids=new Set(A.cats); PAIR.detect(A.q).forEach(c=>ids.add(c.id)); return PAIR.CATS.filter(c=>ids.has(c.id)); }
+/* vins du journal classés pour des familles de plats (la meilleure note l'emporte, puis ta note) */
+function rankWines(cats, exclude){
+  return [...W.values()].filter(w=>!exclude || !exclude.has(w.id)).map(w=>{ const ts=tastingsOf(w.id); return {w, s:Math.max(0,...cats.map(c=>PAIR.score(w,c))), r: ts.length ? avg(ts.map(t=>t.score)) : 0}; })
+    .filter(x=>x.s>=50).sort((a,b)=>b.s-a.s || b.r-a.r);
+}
+/* dégustations passées dont le plat appartient à ces familles */
+function pastPairings(cats){
+  const ids = new Set(cats.map(c=>c.id));
+  return T.filter(t=>t.dish && PAIR.detect(t.dish).some(c=>ids.has(c.id))).sort((a,b)=>b.date.localeCompare(a.date));
+}
+const accordPill = a => a ? `<span class="pill ${a==='réussi'?'ok':a==='raté'?'red':'warn'}">${a}</span>` : '';
+function pastRows(list){ return list.slice(0,5).map(t=>{ const w=W.get(t.wine); return w ? wineRow(w, accordPill(t.accord), `${t.dish} · ${fd(t.date)}`, 'tasting', t.id) : ''; }).join(''); }
+function vAccords(){
+  const A=S.acc;
+  let h = hdr('Accords');
+  h += `<div class="chips pad" style="margin-top:12px">${accSegs.map(([k,l])=>`<button class="chip ${A.seg===k?'on':''}" data-act="aseg" data-v="${k}">${l}</button>`).join('')}</div>`;
+  if(A.seg==='plat'){
+    h += `<div class="pad" style="margin-top:12px"><input class="inp" id="accq" data-in="accq" value="${esc(A.q)}" placeholder="Que manges-tu ? Ex. magret de canard" autocomplete="off" enterkeyhint="search"></div>`;
+    h += `<div class="chips scroll pad" style="margin-top:10px">${PAIR.CATS.map(c=>`<button class="chip sm ${A.cats.includes(c.id)?'on':''}" data-act="acat" data-v="${c.id}">${c.name}</button>`).join('')}</div>`;
+    h += `<div id="accres">${accRes()}</div>`;
+  }
+  if(A.seg==='vin') h += accWine();
+  if(A.seg==='menu'){
+    h += `<div class="pad" style="margin-top:6px">${COURSES.map((c,i)=>`<label class="fl" for="m-${i}">${c}</label><input class="inp" id="m-${i}" data-in="accm" data-k="${i}" value="${esc(A.menu[i])}" placeholder="${['Ex. huîtres','Ex. gigot d’agneau','Ex. comté','Ex. tarte tatin'][i]}" autocomplete="off">`).join('')}</div>`;
+    h += `<div id="menures">${menuRes()}</div>`;
+  }
+  h += `<p class="note">Suggestions tirées d’une table de règles classiques, sans réseau. L’IA peut affiner en tenant compte de chaque vin.</p>`;
+  return h;
+}
+function aiBlock(key, act, label){
+  const r = S.acc.ai[key];
+  if(S.acc.busy===key) return `<div class="card"><div style="color:var(--mute)">L’IA réfléchit…</div></div>`;
+  if(!r) return `<div class="stack"><button class="btn alt" data-act="${act}">${I.spark} ${label}</button></div>`;
+  let h = `<div class="card"><div style="font-size:12px;color:var(--mute)">AVIS DE L’IA</div>${r.conseil?`<p class="prose" style="font-size:14px;margin:6px 0 0">${esc(r.conseil)}</p>`:''}</div>`;
+  if(arr(r.choix).length) h += `<div class="pad">${r.choix.map(c=>{ const w=W.get(c.id); return w ? wineRow(w, c.course?`<span class="pill">${esc(c.course)}</span>`:'', c.why||'') : (c.style?`<div class="row"><span class="m"><b>${esc(c.course?c.course+' · ':'')}${esc(c.style)}</b><em>${esc(c.why||'')}</em></span></div>`:''); }).join('')}</div>`;
+  if(arr(r.plats).length) h += `<div class="pad">${r.plats.map(p=>`<div class="row"><span class="m"><b>${esc(p.dish)}</b><em>${esc(p.why||'')}</em></span></div>`).join('')}</div>`;
+  return h;
+}
+function accRes(){
+  const A=S.acc, cats=accCats();
+  if(!cats.length){
+    const past = T.filter(t=>t.dish && t.accord==='réussi').sort((a,b)=>b.date.localeCompare(a.date));
+    return (A.q.trim() ? `<div class="empty">Je ne reconnais pas ce plat : choisis la famille la plus proche ci-dessus, ou demande à l’IA.</div>${aiBlock('p:'+norm(A.q), 'accai', 'Demander à l’IA')}` : `<div class="empty">Écris un plat ou choisis une famille : Caudalie cherche le vin qui ira le mieux parmi ceux de ton journal.</div>`)
+      + (past.length ? `<div class="lbl">Tes accords réussis</div><div class="pad">${pastRows(past)}</div>` : '');
+  }
+  let h = cats.map(c=>`<div class="card"><div style="font-size:12px;color:var(--mute)">${esc(c.name.toUpperCase())}</div><div style="font-weight:600;margin-top:6px">${esc(c.styles)}</div><p class="prose" style="font-size:14px;margin:6px 0 0">${esc(c.why)}</p></div>`).join('');
+  const ranked = rankWines(cats);
+  h += `<div class="lbl">Dans tes vins</div><div class="pad">${ranked.length ? ranked.slice(0,6).map(({w,s})=>wineRow(w, accScorePill(s))).join('') : '<div class="empty">Aucun de tes vins ne colle vraiment : les styles ci-dessus t’aideront chez le caviste.</div>'}</div>`;
+  const past = pastPairings(cats);
+  if(past.length) h += `<div class="lbl">Déjà essayé</div><div class="pad">${pastRows(past)}</div>`;
+  if(W.size) h += aiBlock('p:'+norm(A.q)+'|'+cats.map(c=>c.id).join(','), 'accai', 'Affiner avec l’IA');
+  return h;
+}
+function accWine(){
+  const A=S.acc, w = A.wine && W.get(A.wine);
+  if(!w){
+    const ws=[...W.values()].sort((a,b)=>b.updated-a.updated);
+    return `<div class="lbl">Quel vin veux-tu ouvrir ?</div><div class="pad">${ws.map(w=>wineRow(w,'',null,'accwine')).join('') || '<div class="empty">Ton journal est vide : scanne une bouteille pour commencer.</div>'}</div>`;
+  }
+  let h = `<div class="pad" style="margin-top:10px">${wineRow(w,'',null,'wine')}</div><div class="stack" style="padding-top:6px"><button class="btn alt sm" data-act="accwine" data-id="">Changer de vin</button></div>`;
+  const fam = PAIR.forWine(w).slice(0,5);
+  h += `<div class="lbl">Ce qui lui ira</div><div class="pad">${fam.length ? fam.map(({c,s})=>`<button class="row" data-act="accfam" data-v="${c.id}"><span class="m"><b>${esc(c.name)}</b><span>${esc(c.ex)}</span></span>${accScorePill(s)}<span class="chev">${I.chev}</span></button>`).join('') : '<div class="empty">Pas assez d’informations sur ce vin (couleur, cépages) pour proposer des plats.</div>'}</div>`;
+  if(arr(w.pairings).length) h += `<div class="lbl">Suggestions de sa fiche</div><div class="pad">${w.pairings.map(p=>`<div class="row"><span class="m"><b>${esc(p.dish)}</b><em>${esc(p.why||'')}</em></span></div>`).join('')}</div>`;
+  const past = tastingsOf(w.id).filter(t=>t.dish);
+  if(past.length) h += `<div class="lbl">Tu l’as bu avec</div><div class="pad">${past.map(t=>`<button class="row" data-act="tasting" data-id="${esc(t.id)}"><span class="m"><b>${esc(t.dish)}</b><span>${fd(t.date)}</span></span>${accordPill(t.accord)}<span class="chev">${I.chev}</span></button>`).join('')}</div>`;
+  h += aiBlock('w:'+w.id, 'accaiw', 'Idées de plats avec l’IA');
+  return h;
+}
+/* menu : un vin par service, sans resservir le même, du plus léger au plus puissant */
+function menuPlan(){
+  const used = new Set();
+  return S.acc.menu.map((q,i)=>{ if(!q.trim()) return null;
+    let cats = PAIR.detect(q);
+    if(!cats.length) cats = PAIR.CATS.filter(c=>c.id===['apero','volaille','dure','fruits'][i]);
+    const best = rankWines(cats, used)[0];
+    if(best) used.add(best.w.id);
+    return {i, course:COURSES[i], q, cats, best};
+  }).filter(Boolean);
+}
+function menuRes(){
+  const plan = menuPlan(); if(!plan.length) return `<div class="empty">Remplis un ou plusieurs services : Caudalie choisit un vin de ton journal pour chacun, sans resservir le même.</div>`;
+  let h = `<div class="lbl">Ton menu</div><div class="pad">`;
+  plan.forEach(p=>{ h += `<div style="font-size:12px;color:var(--mute);margin-top:12px">${p.course.toUpperCase()} · ${esc(p.q)}</div>`;
+    h += p.best ? wineRow(p.best.w, accScorePill(p.best.s)) : `<div class="row"><span class="m"><b>À trouver chez le caviste</b><em>${esc(p.cats[0]?p.cats[0].styles:'')}</em></span></div>`; });
+  h += `</div><div class="card"><div style="font-size:12px;color:var(--mute)">ORDRE DE SERVICE</div><p class="prose" style="font-size:14px;margin:6px 0 0">Du plus léger au plus puissant : bulles et blancs secs, puis rouges légers, rouges corsés, et les vins doux pour finir. Le blanc avant le rouge, le jeune avant le vieux.</p></div>`;
+  if(W.size) h += aiBlock('m:'+S.acc.menu.map(norm).join('|'), 'accaim', 'Composer le menu avec l’IA');
+  return h;
+}
+const winesForAI = () => [...W.values()].slice(0,40).map(w=>`${w.id} | ${label(w)} | ${w.kind==='spirit'?(w.category||'spiritueux'):(w.color||'')} | ${[w.appellation,w.region,w.country].filter(Boolean).join(', ')} | ${grapesTxt(w)}`).join('\n');
+async function accAI(kind){
+  const A=S.acc;
+  if(!S.engine){ openKeySheet('Pour affiner les accords, Caudalie utilise Gemini avec ta clé gratuite.'); return; }
+  let key, prompt;
+  const base = `Tu es sommelier. Réponds en français, de façon concise et exacte.`;
+  if(kind==='plat'){ const cats=accCats(); key='p:'+norm(A.q)+(cats.length?'|'+cats.map(c=>c.id).join(','):'');
+    prompt = `${base} Le plat : « ${A.q || cats.map(c=>c.name).join(', ')} ». Voici les vins de mon journal (id | vin | couleur | origine | cépages) :\n${winesForAI()}\nChoisis jusqu’à 3 de ces vins qui iraient le mieux, du meilleur au moins bon. Si aucun ne convient, propose plutôt des styles à acheter.\nRéponds uniquement en JSON : {"conseil": "2 phrases", "choix": [{"id": "id du vin ou vide", "style": "style à chercher si aucun vin ne va", "why": "une phrase"}]}`; }
+  if(kind==='vin'){ const w=W.get(A.wine); if(!w) return; key='w:'+w.id;
+    prompt = `${base} Le vin : ${label(w)}, ${typeName(w)}, ${[w.appellation,w.region,w.country].filter(Boolean).join(', ')}, cépages : ${grapesTxt(w)||'inconnus'}.\nPropose 5 plats précis qui lui iraient, du plus classique au plus original.\nRéponds uniquement en JSON : {"conseil": "une phrase sur le style du vin et ce qu’il demande", "plats": [{"dish": "plat", "why": "une phrase"}]}`; }
+  if(kind==='menu'){ key='m:'+A.menu.map(norm).join('|');
+    const courses = A.menu.map((q,i)=>q.trim()?`${COURSES[i]} : ${q}`:'').filter(Boolean).join('\n');
+    prompt = `${base} Mon menu :\n${courses}\nVoici les vins de mon journal (id | vin | couleur | origine | cépages) :\n${winesForAI()}\nPour chaque service, choisis un de ces vins (sans resservir le même) ou, si aucun ne va, un style à acheter. Respecte une progression logique.\nRéponds uniquement en JSON : {"conseil": "2 phrases sur l’ensemble", "choix": [{"course": "Entrée", "id": "id du vin ou vide", "style": "style à acheter si aucun", "why": "une phrase"}]}`; }
+  A.busy=key; render();
+  try{ const r = await AI.ask(aiCfg(), prompt); bumpScans(); A.ai[key] = r.data||{}; }
+  catch(e){ toast(e.message||'Impossible pour le moment'); }
+  A.busy=null; render();
+}
+
 /* ================= ONGLETS À VENIR ================= */
 function vSoon(tab){
   const info = {
@@ -1345,7 +1459,7 @@ function confirmSheet(t, msg, act, id, btn){
 
 /* ================= RENDU ================= */
 const TABS=[['journal','Journal',I.journal],['carte','Carte',I.carte],['scan','Scanner',I.scan],['accords','Accords',I.accords],['learn','Apprendre',I.learn]];
-const VIEWS={journal:vJournal, carte:vCarte, scan:vScan, accords:()=>vSoon('accords'), learn:vLearn};
+const VIEWS={journal:vJournal, carte:vCarte, scan:vScan, accords:vAccords, learn:vLearn};
 const SCREENS={wine:vWine, taste:vTaste, tasting:vTasting, scanres:vScanRes, edit:vEdit, search:vSearch, settings:vSettings, keyhelp:vKeyHelp,
   llist:vLList, fiche:vFiche, lesson:vLesson, levels:vLevels, gloss:vGloss, vint:vVint, quiz:vQuiz, blind:vBlind, blindres:vBlindRes};
 function render(reset){
@@ -1380,6 +1494,15 @@ document.addEventListener('click', async e=>{
     case 'locateall': { const list=[...W.values()].filter(w=>!PL[w.id]); closeSheet(); toast('Localisation en cours…'); const n=await locateWines(list); render(); toast(n?`${n} vin${n>1?'s':''} localisé${n>1?'s':''}`:'Aucun vin localisé'); break; }
     case 'profby': S.profBy=v; render(); break;
     case 'demo': await loadDemo(); render(true); toast('10 vins d’exemple ajoutés'); break;
+    // accords
+    case 'aseg': S.acc.seg=v; render(); break;
+    case 'acat': S.acc.cats = S.acc.cats.includes(v) ? S.acc.cats.filter(x=>x!==v) : S.acc.cats.concat(v); render(); break;
+    case 'accwine': S.acc.wine=id||null; render(true); break;
+    case 'accfam': S.acc.seg='plat'; S.acc.q=''; S.acc.cats=[v]; render(true); break;
+    case 'accfrom': S.acc.seg='vin'; S.acc.wine=id; S.tab='accords'; S.stack=[]; render(true); break;
+    case 'accai': accAI('plat'); break;
+    case 'accaiw': accAI('vin'); break;
+    case 'accaim': accAI('menu'); break;
     // apprendre
     case 'llist': S.aq=''; push({t:'llist', v}); break;
     case 'fiche': push({t:'fiche', k:el.dataset.k, id}); break;
@@ -1480,6 +1603,8 @@ document.addEventListener('input', e=>{
   if(k==='tplace') ts.place=el.value;
   if(k==='tdate') ts.date=el.value||today();
   if(k==='q'){ S.q=el.value; $('#searchres').innerHTML=searchRes(); hydrate(); }
+  if(k==='accq'){ S.acc.q=el.value; $('#accres').innerHTML=accRes(); hydrate(); }
+  if(k==='accm'){ S.acc.menu[+el.dataset.k]=el.value; $('#menures').innerHTML=menuRes(); hydrate(); }
   if(k==='aq'){ S.aq=el.value; $('#applist').innerHTML=appList(); }
   if(k==='gq'){ S.gq=el.value; $('#glosslist').innerHTML=glossList(); }
   if(k==='bgrape' && ts && ts.blind) ts.blind.grape=el.value;
