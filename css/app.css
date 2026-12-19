@@ -304,3 +304,30 @@ input[type=date].inp{display:block;-webkit-appearance:none;appearance:none;line-
 .field>span{flex:none;max-width:45%;white-space:nowrap;display:flex;align-items:center;gap:6px}
 .field>b{flex:1;min-width:0;overflow-wrap:anywhere}
 @media (max-width:500px){body.inclaude .screen{padding-top:calc(env(safe-area-inset-top) + 64px)}}
+/* Apprendre : coach, comparatifs, badges */
+.card.coach{background:linear-gradient(135deg,#1A2230,#181B20);margin:16px 0 0}
+.view>.card.coach{margin:12px 16px 0}
+.coach .ch{display:flex;align-items:center;gap:6px;font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:#7FA7D9;font-weight:600}
+.coach .ch svg{width:16px;height:16px}
+.coach .q{font-size:15px;margin-top:8px;font-weight:600;line-height:1.35}
+.coach .sub{font-size:13px;color:var(--mute);margin-top:4px}
+.coach .tip{font-size:12px;color:var(--dim);margin:10px 0 0}
+.coach .opt{margin-top:10px}
+.cmpr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 10px;gap:8px 10px;align-items:center;font-size:13px;margin-top:10px}
+.cmpr .h{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.5px}
+.cmpr i{width:10px;height:10px;border-radius:5px;display:block}
+.cmpr i.ok{background:var(--ok)}.cmpr i.mid{background:var(--warn)}.cmpr i.ko{background:var(--rouge)}
+.cmpt{display:grid;grid-template-columns:88px minmax(0,1fr) minmax(0,1fr);gap:0;margin:8px 16px 0;background:var(--s1);border-radius:16px;overflow:hidden;font-size:13px}
+.cmpt>*{padding:10px;border-bottom:1px solid var(--line)}
+.cmpt>b{font:700 14px var(--hd);background:var(--s2)}
+.cmpt>span:nth-child(3n+1){color:var(--mute)}
+.cmpt>:nth-last-child(-n+3){border-bottom:0}
+.bdg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.bdg>div{background:var(--s1);border-radius:14px;padding:12px;opacity:.45}
+.bdg>div.on{opacity:1;background:linear-gradient(135deg,#2B2216,#181B20)}
+.bdg i{width:26px;height:26px;border-radius:13px;background:var(--s3);display:flex;align-items:center;justify-content:center;color:var(--bg)}
+.bdg .on i{background:var(--blanc)}
+.bdg b{display:block;font-size:14px;margin-top:8px}
+.bdg span{font-size:12px;color:var(--mute)}
+.card.fab{padding:14px 10px}
+.note .lnk{padding:0;font-size:12px}
