@@ -192,6 +192,14 @@ ${SHAPE}`;
     r.engine = e; return r;
   }
 
+  /* question libre à l'IA, réponse JSON (fiches générées à la demande) */
+  async function ask(cfg, prompt){
+    const e = await engine(cfg);
+    if(!e) throw new AIError('nokey', 'Ajoute ta clé Gemini dans les réglages.');
+    const r = e==='claude' ? await claude(prompt, null) : await gemini(cfg, prompt, null);
+    r.engine = e; return r;
+  }
+
   /* ---------- code-barres ---------- */
   function decodeFromCanvas(c){
     if(!window.ZXing) throw new AIError('nolib','Lecteur de code-barres indisponible.');
@@ -252,5 +260,5 @@ ${SHAPE}`;
     return { kind, color, category, producer: (p.brands||'').split(',')[0].trim(), name, vintage: vm?+vm[1]:null, abv: abv?+abv:null, volume_cl, origins: p.origins||'' };
   }
 
-  return { shrink, dhash, hamming, readLabel, complete, discoverModels, engine, claudeAvailable, readBarcode, validEAN, openFoodFacts, AIError, DEFAULT_MODELS };
+  return { shrink, dhash, hamming, readLabel, complete, ask, discoverModels, engine, claudeAvailable, readBarcode, validEAN, openFoodFacts, AIError, DEFAULT_MODELS };
 })();
