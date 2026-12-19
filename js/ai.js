@@ -108,6 +108,7 @@ ${SHAPE}`;
       if(r.status===400 && /api key/i.test(m)) throw new AIError('badkey', 'La clé Gemini est refusée. Vérifie-la dans les réglages.');
       if(r.status===403) throw new AIError('badkey', 'La clé Gemini n’a pas accès à ce service.');
       if(r.status===404) throw new AIError('nomodel', 'Modèle indisponible');
+      if(r.status===503 || r.status===500 || r.status===504) throw new AIError('busy', 'Gemini est surchargé en ce moment. Réessaie dans une minute, ou saisis la bouteille à la main.');
       if(r.status===429) throw new AIError('quota', 'Limite gratuite de Gemini atteinte pour le moment. Réessaie plus tard ou saisis le vin à la main.');
       throw new AIError('server', 'Gemini a répondu une erreur (' + r.status + ').');
     }
@@ -127,16 +128,21 @@ ${SHAPE}`;
   async function gemini(cfg, prompt, images){
     const parts = [{text: prompt}];
     for(const im of images||[]) parts.push({inline_data:{mime_type:'image/jpeg', data: await b64(im)}});
-    const list = (cfg.models && cfg.models[cfg.pref]) || DEFAULT_MODELS[cfg.pref] || DEFAULT_MODELS.fast;
-    let last;
+    /* modèle choisi d'abord, puis les autres : si l'un est surchargé, on passe au suivant */
+    const pick = k => (cfg.models && cfg.models[k]) || DEFAULT_MODELS[k] || [];
+    const other = cfg.pref==='precise' ? 'fast' : 'precise';
+    const list = [...new Set([...pick(cfg.pref||'fast').slice(0,2), ...pick(other).slice(0,2)])];
+    let last, tries = 0;
     for(const model of list){
+      if(tries) await new Promise(r=>setTimeout(r, 1200));
+      tries++;
       try{
         const j = await gemFetch(`/models/${model}:generateContent`, cfg.key, {contents:[{role:'user', parts}], generationConfig:{responseMimeType:'application/json', temperature:0.2}});
         const cand = j.candidates && j.candidates[0];
         const text = cand && cand.content && (cand.content.parts||[]).map(p=>p.text||'').join('');
         if(!text) throw new AIError('empty', 'Gemini n’a rien renvoyé pour cette photo.');
         return {data: parseJSON(text), model};
-      }catch(e){ last = e; if(e.code!=='nomodel') throw e; }
+      }catch(e){ last = e; if(e.code!=='nomodel' && e.code!=='busy') throw e; }
     }
     throw last || new AIError('nomodel', 'Aucun modèle Gemini disponible.');
   }
