@@ -119,11 +119,12 @@ const STY = {
   atlas:{ font:'', river:'#4F7896', riverFont:SERIF, label:'#F2F3F5', mute:'#8E979F', sib:'#626A73' },
   grave:{ font:SERIF, river:'#7E8C86', riverFont:SERIF, label:'#E6D7B5', mute:'#A89A7C', sib:'#7A6F59' },
   aquarelle:{ font:'', river:'#5A86A6', riverFont:SERIF, label:'#F2F3F5', mute:'#9AA3AD', sib:'#6B737D' },
+  detail:{ font:'', river:'#5B8CB0', riverFont:SERIF, label:'#F2F3F5', mute:'#8E979F', sib:'#626A73' },
   points:{ font:'', river:'#5F8DAE', riverFont:'', label:'#F2F3F5', mute:'#9AA3AD', sib:'#6B737D' }
 };
 function backdrop(style, node, P, H, pre){
   const {cur, other} = pre || landPaths(node, P);
-  if(style==='atlas') return `<path d="${other}" fill="#1B1F25" stroke="#2C3239" stroke-width=".6" stroke-linejoin="round"/>${cur?`<path d="${cur}" fill="#232830" stroke="#4A525C" stroke-width=".9" stroke-linejoin="round"/>`:''}`;
+  if(style==='atlas' || style==='detail') return `<path d="${other}" fill="#1B1F25" stroke="#2C3239" stroke-width=".6" stroke-linejoin="round"/>${cur?`<path d="${cur}" fill="#232830" stroke="#4A525C" stroke-width=".9" stroke-linejoin="round"/>`:''}`;
   if(style==='grave') return `<defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><line x1="0" y1="0" x2="0" y2="5" stroke="#8C7C5E" stroke-width=".7" opacity=".55"/></pattern><pattern id="hatch2" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><line x1="0" y1="0" x2="0" y2="7" stroke="#6E6450" stroke-width=".6" opacity=".4"/></pattern></defs>
     <path d="${other}" fill="url(#hatch2)" stroke="#6E6450" stroke-width=".6" stroke-linejoin="round"/>${cur?`<path d="${cur}" fill="#B9A57F" fill-opacity=".09" stroke="#B9A57F" stroke-width="3.2" stroke-opacity=".14" stroke-linejoin="round"/><path d="${cur}" fill="url(#hatch)" stroke="#C9B68E" stroke-width="1" stroke-linejoin="round"/>`:''}`;
   if(style==='aquarelle') return `<defs><filter id="wc" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="3" seed="7"/><feDisplacementMap in="SourceGraphic" scale="14"/><feGaussianBlur stdDeviation="2.2"/></filter><filter id="soft"><feGaussianBlur stdDeviation="1.2"/></filter></defs>
@@ -132,7 +133,7 @@ function backdrop(style, node, P, H, pre){
 }
 /* taches de couleur des zones goûtées (aquarelle) et halo léger (atlas) */
 function washes(style, items, id){
-  if(style!=='aquarelle' && style!=='atlas') return '';
+  if(style!=='aquarelle' && style!=='atlas' && style!=='detail') return '';
   return items.filter(it=>it.s.n>0 && !it.sib).map(it=>{
     const c = it.ch.spirit ? COL.spirit : (it.s.color||COL.rouge);
     const r = (id==='world' ? 10 : 26) + Math.min(it.s.n,8)*(id==='world'?1.4:3.5);
@@ -242,6 +243,72 @@ function backdropCam(style, P, curPoly){
   return backdrop(style, null, P, H, {cur, other});
 }
 
+/* ---------- carte détaillée : reliefs, lacs, fleuves, régions, villes (Natural Earth 1:10m) ---------- */
+let GD = null;
+function dec(a){ const o=[]; let x=0,y=0; for(let i=0;i<a.length;i+=2){ x+=a[i]; y+=a[i+1]; o.push([x/100,y/100]); } return o; }
+const bbx = cs => { let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9; for(const p of cs){ if(p[0]<x0)x0=p[0]; if(p[0]>x1)x1=p[0]; if(p[1]<y0)y0=p[1]; if(p[1]>y1)y1=p[1]; } return [x0,y0,x1,y1]; };
+function gd(){
+  if(GD || !window.GEOD) return GD;
+  const D = window.GEOD;
+  const L = (cs, extra) => Object.assign({cs, bb:bbx(cs)}, extra);
+  GD = {
+    riv: D.riv.map(([r,n,a])=>L(dec(a),{r,n})),
+    lak: D.lak.map(([r,n,a])=>L(dec(a),{r,n})),
+    adm: D.adm.map(a=>L(dec(a))),
+    mtn: D.mtn.map(([r,n,k,lp,ps])=>{ const rings=ps.map(dec); return {r,n,k,lp,rings, bb:bbx([].concat(...rings))}; }),
+    pk: D.pk.map(([r,n,e,p])=>({r,n,e,p})),
+    cit: D.cit.map(([r,n,c,p])=>({r,n,c,p}))
+  };
+  return GD;
+}
+function polyline(cs, P){ let d='', lx, ly; for(const p of cs){ const q=P(p), x=q[0].toFixed(1), y=q[1].toFixed(1); if(x===lx&&y===ly) continue; d+=(d?'L':'M')+x+' '+y; lx=x; ly=y; } return d; }
+function detailLayers(P, flt){
+  const G2 = gd(), V = P.bb, s = P.s, inV = bb => meets(bb, V);
+  const rmax = s<2 ? 2 : s<4 ? 4 : s<9 ? 6 : s<25 ? 8 : 10;
+  const u = [];
+  u.push(`<defs><pattern id="relief" width="7" height="6" patternUnits="userSpaceOnUse"><path d="M0 5 L2.5 1.5 L5 5" fill="none" stroke="#56606B" stroke-width=".7" opacity=".55"/></pattern></defs>`);
+  /* reliefs */
+  const mt = G2.mtn.filter(m=>inV(m.bb));
+  if(mt.length){
+    const dm = mt.filter(m=>m.k).map(m=>m.rings.map(r=>polyline(r,P)+'Z').join('')).join('');
+    const dp = mt.filter(m=>!m.k).map(m=>m.rings.map(r=>polyline(r,P)+'Z').join('')).join('');
+    if(dp) u.push(`<path d="${dp}" fill="#262B32" opacity=".55"/>`);
+    if(dm) u.push(`<path d="${dm}" fill="#2B3139" opacity=".8"/><path d="${dm}" fill="url(#relief)"/>`);
+  }
+  /* limites régionales */
+  if(s>=5){ const d = G2.adm.filter(a=>inV(a.bb)).map(a=>polyline(a.cs,P)).join(''); if(d) u.push(`<path d="${d}" fill="none" stroke="#3B424B" stroke-width=".6" stroke-dasharray="2.5 2"/>`); }
+  /* lacs */
+  const dl = G2.lak.filter(l=>l.r<=rmax+1 && inV(l.bb)).map(l=>polyline(l.cs,P)+'Z').join('');
+  if(dl) u.push(`<path d="${dl}" fill="#1A2733" stroke="#35556E" stroke-width=".6"/>`);
+  /* fleuves, plus épais quand ils sont importants et quand on zoome */
+  const rv = G2.riv.filter(r=>r.r<=rmax && inV(r.bb));
+  const byW = {};
+  rv.forEach(r=>{ const w = Math.max(.5, Math.min(2.6, (11-r.r)*.18 * (s<4?.7:s<20?1:1.3))).toFixed(1); (byW[w]=byW[w]||[]).push(polyline(r.cs,P)); });
+  Object.entries(byW).forEach(([w,ds])=>u.push(`<path d="${ds.join('')}" fill="none" stroke="#3E6A8A" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/>`));
+  /* villes et sommets (dessinés sous les points, étiquettes placées après celles des vins) */
+  const cmax = s<3 ? 0 : s<8 ? 1 : s<20 ? 2 : s<60 ? 3 : s<200 ? 4 : 5;
+  const cits = flt.only ? [] : G2.cit.filter(c=>(c.r<=cmax || (c.c && s>=3)) && c.p[0]>=V[0]&&c.p[0]<=V[2]&&c.p[1]>=V[1]&&c.p[1]<=V[3]).sort((a,b)=>a.r-b.r).slice(0,40);
+  const pks = flt.only || s<40 ? [] : G2.pk.filter(k=>k.p[0]>=V[0]&&k.p[0]<=V[2]&&k.p[1]>=V[1]&&k.p[1]<=V[3]).sort((a,b)=>b.e-a.e).slice(0,8);
+  cits.forEach(c=>{ const [x,y]=P(c.p); u.push(`<rect x="${(x-1.6).toFixed(1)}" y="${(y-1.6).toFixed(1)}" width="3.2" height="3.2" fill="${c.c?'#C9CED4':'#8E979F'}"/>`); });
+  pks.forEach(k=>{ const [x,y]=P(k.p); u.push(`<path d="M${(x-3.5).toFixed(1)} ${(y+2.5).toFixed(1)}L${x.toFixed(1)} ${(y-3.5).toFixed(1)}L${(x+3.5).toFixed(1)} ${(y+2.5).toFixed(1)}Z" fill="#6B747E"/>`); });
+  const labels = place => {
+    const o = [];
+    if(!flt.only){
+      /* noms des massifs en petites capitales espacées */
+      const mm = s<2 ? 1 : s<6 ? 3 : 9;
+      mt.filter(m=>m.r<=mm && m.n).sort((a,b)=>a.r-b.r).slice(0,10).forEach(m=>{ const [x,y]=P(m.lp); if(x<10||x>BOXW-10||y<10||y>H-10) return; const t=m.n.toUpperCase(); const w=t.length*5.6+8;
+        const b = place(x-w/2-10, y, t, 8.5); if(b) o.push(`<text x="${b.x.toFixed(1)}" y="${b.y.toFixed(1)}" text-anchor="${b.a}" font-size="8.5" letter-spacing="1.6" font-family="${SERIF}" font-style="italic" fill="#7F8892" pointer-events="none">${esc(t)}</text>`); });
+      /* noms des grands fleuves */
+      if(s>=6){ const seen=new Set(); rv.filter(r=>r.n && r.r<=rmax-1).sort((a,b)=>a.r-b.r).forEach(r=>{ if(seen.has(r.n) || seen.size>=6) return; const pts=r.cs.map(P).filter(([x,y])=>x>30&&x<BOXW-50&&y>20&&y<H-20); if(pts.length<2) return; const m=pts[Math.floor(pts.length/2)];
+        const b = place(m[0], m[1], r.n, 9.5); if(b){ seen.add(r.n); o.push(`<text x="${b.x.toFixed(1)}" y="${b.y.toFixed(1)}" text-anchor="${b.a}" font-size="9.5" font-style="italic" font-family="${SERIF}" fill="#5B8CB0" pointer-events="none">${esc(r.n)}</text>`); } }); }
+      cits.forEach(c=>{ const [x,y]=P(c.p); const b = place(x, y, c.n, c.c?10:9); if(b) o.push(`<text x="${b.x.toFixed(1)}" y="${b.y.toFixed(1)}" text-anchor="${b.a}" font-size="${c.c?10:9}" fill="${c.c?'#AEB5BD':'#7F8892'}" pointer-events="none">${esc(c.n)}</text>`); });
+      pks.forEach(k=>{ const [x,y]=P(k.p); const t = k.n ? `${k.n} ${k.e} m` : `${k.e} m`; const b = place(x, y, t, 8.5); if(b) o.push(`<text x="${b.x.toFixed(1)}" y="${b.y.toFixed(1)}" text-anchor="${b.a}" font-size="8.5" font-style="italic" fill="#7F8892" pointer-events="none">${esc(t)}</text>`); });
+    }
+    return o.join('');
+  };
+  return {under: u.join(''), labels};
+}
+
 function render(cam, flt, sel){
   cam = clamp(cam);
   const P = proj(cam), {show, open} = lod(P), fid = focusOf(P, open), fnode = G[fid];
@@ -249,7 +316,9 @@ function render(cam, flt, sel){
   const style = STY[flt.style] ? flt.style : 'points', ST = STY[style];
   const curPoly = fid==='world' ? null : countryPoly(fnode);
   parts.push(style==='points' ? dotsCam(P, flt, curPoly) : backdropCam(style, P, curPoly));
-  if(P.s >= 40 && !flt.only){
+  const DL = style==='detail' && window.GEOD ? detailLayers(P, flt) : null;
+  if(DL) parts.push(DL.under);
+  if(P.s >= 40 && !flt.only && !DL){
     RIVERS.forEach(rv=>{
       const pts=rv.pts.map(P); if(!pts.some(([x,y])=>x>0&&x<BOXW&&y>0&&y<H)) return;
       parts.push(`<path d="M${pts.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' L')}" fill="none" stroke="${style==='grave'?'#6F8A90':'#3E6A8A'}" stroke-width="${style==='grave'?(P.s>900?2:1.2):(P.s>900?4:2.5)}" stroke-linecap="round" stroke-linejoin="round" opacity=".8"/>`);
@@ -286,7 +355,8 @@ function render(cam, flt, sel){
     const lab = place(p[0],p[1],ch.name,size, hot);
     if(lab) labels.push({it,lab,hot,size});
   });
-  const blobTxt = blobs.map(bl=>{ const lb = place(bl.x, bl.y, bl.name, 14); return lb ? `<text x="${lb.x.toFixed(1)}" y="${lb.y.toFixed(1)}" text-anchor="${lb.a}" font-family="${ST.font||'Space Grotesk'}" ${ST.font?'font-style="italic"':''} font-weight="700" font-size="14" fill="${ST.label}" pointer-events="none">${esc(bl.name)}</text>` : ''; }).join('');
+  const detTxt = DL ? DL.labels(place) : '';
+  const blobTxt = detTxt + blobs.map(bl=>{ const lb = place(bl.x, bl.y, bl.name, 14); return lb ? `<text x="${lb.x.toFixed(1)}" y="${lb.y.toFixed(1)}" text-anchor="${lb.a}" font-family="${ST.font||'Space Grotesk'}" ${ST.font?'font-style="italic"':''} font-weight="700" font-size="14" fill="${ST.label}" pointer-events="none">${esc(bl.name)}</text>` : ''; }).join('');
   enriched.forEach(it=>{
     const {ch,s,p}=it; const x=p[0].toFixed(1), y=p[1].toFixed(1);
     const c = ch.spirit ? COL.spirit : (s.color||COL.rouge);
@@ -312,7 +382,7 @@ function render(cam, flt, sel){
   return parts.join('');
 }
 function washesCam(style, items, P){
-  if(style!=='aquarelle' && style!=='atlas') return '';
+  if(style!=='aquarelle' && style!=='atlas' && style!=='detail') return '';
   const w = P.s < 2.2;
   return items.filter(it=>it.s.n>0).map(it=>{
     const c = it.ch.spirit ? COL.spirit : (it.s.color||COL.rouge);
