@@ -1,7 +1,7 @@
 /* Caudalie — phase 1 : scanner et journal de dégustation. Données enregistrées sur l'appareil. */
 {
 const {COL, COLNAME, TYPES, WHEEL, ROBE, MOUTH, OCCASIONS, APPS, GRAPES, PROFILES, SERVED, profileKey} = REF;
-const VERSION = '1.0.1';
+const VERSION = '1.1.0';
 const $ = s => document.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
@@ -19,7 +19,8 @@ const S = {
   tab:'journal', stack:[], jseg:'deg', q:'', flt:[],
   set:{ key:'', pref:'fast', models:null, scale:'100', people:[], lastBackup:null, scans:{d:'',n:0} },
   scan:{ mode:'etiq', busy:false, steps:[], step:0, photo:null },
-  draft:null, ts:null, edit:null, pendingCode:null, engine:null
+  draft:null, ts:null, edit:null, pendingCode:null, engine:null,
+  cseg:'carte', map:{id:'world', sel:null, kind:'tout', mode:'goutes'}, profBy:'n'
 };
 let W = new Map(), T = [], E = [], Q = [];
 
@@ -234,7 +235,9 @@ function vWine(v){
     : [['Appellation',w.appellation,'appellation'],['Région',[w.region,w.subregion].filter(Boolean).join(' › '),'region'],['Pays',w.country,'country'],['Cépages',grapesTxt(w),'grapes'],['Degré',w.abv?String(w.abv).replace('.',',')+' %':'','abv'],['Type',w.type||typeName(w),'']];
   if(w.volume) id.push(['Contenance', w.volume+' cl','']);
   if(w.barcode) id.push(['Code-barres', w.barcode,'']);
-  h += `<div class="sec"><div class="sh">Identité</div><div class="kv">${id.filter(r=>r[1]).map(([k,v,f])=>`<span>${k}</span><span>${esc(v)}${f?src(f):''}</span>`).join('')||'<span>—</span><span></span>'}</div></div>`;
+  const wn = PLACES.locate(w);
+  if(wn) id.push(['Sur la carte', PLACES.anc(wn).slice(1).map(x=>PLACES.G[x].name).join(' › '), '']);
+  h += `<div class="sec"><div class="sh">Identité <button data-act="mapto" data-id="${esc(w.id)}">${I.pin} Voir sur la carte</button></div><div class="kv">${id.filter(r=>r[1]).map(([k,v,f])=>`<span>${k}</span><span>${esc(v)}${f?src(f):''}</span>`).join('')||'<span>—</span><span></span>'}</div></div>`;
   if(w.temp||w.decant||w.glass||w.water) h += `<div class="sec"><div class="sh">Service <span class="pill">estimation</span></div></div><div class="tiles" style="padding-top:10px"><div class="tile"><b style="font-size:18px">${esc(w.temp||'—')}</b><span>température</span></div>${w.kind==='spirit'?`<div class="tile"><b style="font-size:15px;white-space:normal">${esc(w.water||'Pur')}</b><span>avec de l’eau ?</span></div>`:`<div class="tile"><b style="font-size:18px">${esc(w.decant||'—')}</b><span>en carafe</span></div>`}<div class="tile"><b style="font-size:15px;white-space:normal">${esc(w.glass||'—')}</b><span>verre</span></div></div>`;
   if(arr(w.pairings).length) h += `<div class="sec"><div class="sh">Accords suggérés <span class="pill">estimation</span></div><div class="pad" style="padding:0">${w.pairings.map(p=>`<div class="row"><span class="m"><b>${esc(p.dish)}</b><em>${esc(p.why)}</em></span></div>`).join('')}</div></div>`;
   if(!arr(w.aromas).length && !w.drinkTo) h += `<div class="stack"><button class="btn alt" data-act="complete" data-id="${esc(w.id)}">${I.spark} Compléter la fiche avec l’IA</button></div>`;
@@ -415,14 +418,14 @@ function wineFromAI(d, engine){
     grapes: arr(d.grapes).map(g=>({n:str(g&&g.name), p:num(g&&g.pct)})).filter(g=>g.n), abv: num(d.abv), volume: num(d.volume_cl),
     aromas: arr(d.aromas).map(str).filter(Boolean).slice(0,8), style: str(d.style), prof: pr,
     temp: str(d.serve_temp), decant: str(d.decant), water: str(d.water), glass: str(d.glass), drinkFrom: num(d.drink_from), drinkTo: num(d.drink_to),
-    priceMin: num(d.price_min), priceMax: num(d.price_max), paid: null,
+    priceMin: num(d.price_min), priceMax: num(d.price_max), paid: null, lat: num(d.lat), lon: num(d.lon),
     pairings: arr(d.pairings).map(x=>({dish:str(x&&x.dish), why:str(x&&x.why)})).filter(x=>x.dish).slice(0,5),
     photos: [], hash: null, barcode: null, src: {}, conf: {}, engine, created: Date.now(), updated: Date.now(), review: false};
   IDF.forEach(f=>{ w.src[f] = onl.has(f) ? 'etiquette' : 'ia'; const c = num(conf[f]); w.conf[f] = c!=null ? c : (onl.has(f) ? .9 : .75); });
   if(w.vintage && (w.vintage<1900 || w.vintage>YEAR())) w.vintage = null;
   return w;
 }
-const ESTF = ['aromas','style','prof','temp','decant','water','glass','drinkFrom','drinkTo','priceMin','priceMax','pairings','type','subregion','volume'];
+const ESTF = ['aromas','style','prof','temp','decant','water','glass','drinkFrom','drinkTo','priceMin','priceMax','pairings','type','subregion','volume','lat','lon'];
 const empty = v => v==null || v==='' || (Array.isArray(v)&&!v.length) || (typeof v==='object'&&!Array.isArray(v)&&!Object.keys(v).length);
 /* fusionne une nouvelle lecture dans une fiche existante, sans jamais écraser ce que Jean a saisi */
 function mergeInto(w, n){
@@ -702,7 +705,7 @@ function vSettings(){
     <div class="stack"><button class="btn alt" data-act="backup">Sauvegarder dans iCloud Drive</button><button class="btn alt" data-act="csv">Exporter le journal en tableur (CSV)</button>
     <label class="btn alt" style="position:relative;overflow:hidden">Importer une sauvegarde<input type="file" accept=".json,application/json" data-in="import" style="position:absolute;inset:0;opacity:0"></label>
     <button class="btn alt" data-act="wipe" style="color:var(--rouge)">Effacer toutes les données</button></div>`;
-  h += `<p class="note">Caudalie ${VERSION} · phase 1 (scanner et journal). Seule la photo d’étiquette est envoyée à l’IA ; tout le reste reste sur cet appareil.</p>`;
+  h += `<p class="note">Caudalie ${VERSION} · phase 3 (scanner, journal, carte). Seule la photo d’étiquette est envoyée à l’IA ; tout le reste reste sur cet appareil.</p>`;
   return h;
 }
 function vKeyHelp(){
@@ -784,6 +787,193 @@ async function importFile(file){
   toast(`Importé : ${arr(data.wines).length} vins, ${arr(data.tastings).length} dégustations`);
 }
 
+/* ================= CARTE ================= */
+const LEVELS_MAP = ['monde','pays','région','sous-région','appellation','lieu'];
+const MKINDS = [['tout','Tout'],['vin','Vins'],['whisky','Whisky'],['rhum','Rhum'],['brandy','Cognac et eaux-de-vie'],['gin','Gin'],['spirit','Autres spiritueux']];
+const mcat = w => w.kind==='vin' ? 'vin' : profileKey(w);
+let PL = {};
+/* rattache chaque vin au référentiel des lieux et alimente la carte */
+function places(){
+  PL = PLACES.placeAll([...W.values()]);
+  MAP.setData({
+    wines: [...W.values()].map(w=>({id:w.id, kind:w.kind, cat:mcat(w), color:w.color, node:PL[w.id]||null})),
+    tastings: T.map(t=>({wine:t.wine, score:t.score}))
+  });
+}
+const PG = id => PLACES.G[id];
+const lvlName = n => n.lvl==='monde' ? 'Monde' : cap(n.lvl);
+function vCarte(){
+  places();
+  if(S.map.id && !PG(S.map.id)) { S.map.id='world'; S.map.sel=null; }
+  if(S.map.sel && !PG(S.map.sel)) S.map.sel=null;
+  let h = hdr('Carte',{right:`<div class="tg"><button class="${S.cseg==='carte'?'on':''}" data-act="cseg" data-v="carte">Carte</button><button class="${S.cseg==='profil'?'on':''}" data-act="cseg" data-v="profil">Mon profil</button></div>`});
+  return h + (S.cseg==='carte' ? mapView() : profileView());
+}
+function mapView(){
+  const M=S.map, node=PG(M.id);
+  const cats = new Set([...W.values()].map(mcat));
+  const kinds = MKINDS.filter(([k])=>k==='tout' || cats.has(k));
+  if(!kinds.some(([k])=>k===M.kind)) M.kind='tout';
+  let h = kinds.length>2 ? `<div class="chips scroll pad" style="margin-top:12px">${kinds.map(([k,l])=>`<button class="chip ${M.kind===k?'on':''}" data-act="mkind" data-v="${k}">${l}</button>`).join('')}</div>` : '';
+  const path = MAP.anc(M.id);
+  h += `<div class="pad" style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px"><div class="crumbs">${path.map((id,i)=>`${i?'<span>›</span>':''}<button data-act="mapgo" data-id="${esc(id)}">${esc(PG(id).name)}</button>`).join('')}</div>
+    <div class="tg"><button class="${M.mode==='goutes'?'on':''}" data-act="mmode" data-v="goutes">Goûtés</button><button class="${M.mode==='tous'?'on':''}" data-act="mmode" data-v="tous">Tous mes vins</button></div></div>`;
+  const li = Math.max(0, LEVELS_MAP.indexOf(node.lvl==='distillerie'?'lieu':node.lvl));
+  h += `<div class="mapbox" id="mapbox">${MAP.render(M.id, M, M.sel)}
+    <div class="zl"><button data-act="mapin" aria-label="Zoomer">+</button><button data-act="mapup" aria-label="Dézoomer" ${M.id==='world'?'disabled style="opacity:.35"':''}>−</button></div>
+    ${M.id==='world'?'<div class="hint">Pince à deux doigts ou touche un pays</div>':''}
+    <div class="lvl">${LEVELS_MAP.map((l,i)=>`<i class="${i<=li?'on':''}"></i>`).join('')}<span style="margin-left:4px">${lvlName(node)}</span></div></div>`;
+  const unplaced = [...W.values()].filter(w=>!PL[w.id] && (M.mode==='tous' || tastingsOf(w.id).length));
+  if(M.id==='world' && unplaced.length) h += `<button class="banner amb" data-act="unplaced"><span style="color:var(--warn)">${I.pin}</span><span class="t"><b>${unplaced.length} vin${unplaced.length>1?'s':''} pas encore sur la carte</b><span>Origine inconnue ou trop vague. Touche pour les localiser.</span></span><span class="chev">${I.chev}</span></button>`;
+  if(!T.length) h += `<div class="card"><h3>Ta carte se remplira avec tes dégustations</h3><p class="prose" style="font-size:14px">Chaque vin noté s’allume à sa place : pays, région, appellation, et même lieu-dit ou distillerie quand l’étiquette le dit.</p>${IN_CLAUDE?`<div class="stack" style="padding:6px 0 0"><button class="btn" data-act="demo">Essayer avec des vins d’exemple</button></div>`:''}</div>`;
+  const focus = M.sel ? PG(M.sel) : node;
+  const st = MAP.stats(focus.id, M);
+  h += `<div class="sec"><div class="sh"><span>${esc(focus.name)} <span class="pill" style="vertical-align:3px">${focus.lvl==='monde'?'monde':esc(focus.lvl)}</span></span></div></div>`;
+  h += `<div class="tiles"><div class="tile"><b>${st.n}</b><span>${M.mode==='tous'?'vins':'dégustations'}</span></div><div class="tile"><b>${st.avg!=null?fmtScore(st.avg):'—'}</b><span>note moyenne</span></div><div class="tile"><b>${st.wines.length}</b><span>vins différents</span></div></div>`;
+  if(focus.info) h += `<div class="card"><div class="kv" style="margin-top:0"><span>Cépages</span><span>${esc(focus.info.cep)}</span><span>Sols</span><span>${esc(focus.info.sol)}</span><span>Style</span><span>${esc(focus.info.style)}</span></div></div>`;
+  const kids = focus.children.map(c=>({n:PG(c), s:MAP.stats(c,M)})).filter(x=>x.s.n>0).sort((a,b)=>b.s.n-a.s.n);
+  if(kids.length) h += `<div class="lbl">${focus.id===M.id?'Zoomer sur':'Dans '+esc(focus.name)}</div><div class="chips scroll pad">${kids.map(k=>`<button class="chip" data-act="${k.n.children.length?'zoomchip':'pick'}" data-id="${esc(k.n.id)}">${esc(k.n.name)} · ${k.s.n}</button>`).join('')}</div>`;
+  h += `<div class="lbl">${M.mode==='tous'?'Tes vins ici':'Tes dégustations ici'}</div><div class="pad">`;
+  h += st.wines.length ? st.wines.slice().sort((a,b)=>tastingsOf(b.id).length-tastingsOf(a.id).length).map(x=>{ const w=W.get(x.id), ts=tastingsOf(w.id), n=PG(x.node);
+      const where = n && n.id!==focus.id ? n.name : (w.appellation||w.region||'');
+      return wineRow(w, ts.length?`<span class="score">${fmtScore(avg(ts.map(t=>t.score)))}</span>`:'', [where, ts.length>1?ts.length+' fois':''].filter(Boolean).join(' · ')); }).join('')
+    : `<div class="empty">Rien ${M.mode==='tous'?'':'de goûté '}ici${M.kind!=='tout'?' avec ce filtre':''}.${focus.lvl!=='lieu'&&focus.lvl!=='distillerie'?' Les points creux montrent ce qui reste à découvrir.':''}</div>`;
+  return h + '</div>';
+}
+function mapZoom(id, x, y, keepOrigin){
+  const svg=$('#mapsvg');
+  if(!svg){ S.map.id=id; S.map.sel=null; render(); return; }
+  const vb=svg.viewBox.baseVal;
+  if(!keepOrigin) svg.style.transformOrigin=`${(x/vb.width*100).toFixed(1)}% ${(y/vb.height*100).toFixed(1)}%`;
+  svg.style.transform='scale(2.8)'; svg.style.opacity='0';
+  setTimeout(()=>{ S.map.id=id; S.map.sel=null; render(); const n=$('#mapsvg'); if(!n) return; n.style.transition='none'; n.style.transform='scale(.82)'; n.style.opacity='0'; n.getBoundingClientRect(); n.style.transition=''; n.style.transform='none'; n.style.opacity='1'; }, 300);
+}
+function mapUp(){
+  const p=PG(S.map.id).parent; if(!p) return;
+  const svg=$('#mapsvg');
+  if(svg){ svg.style.transformOrigin='50% 50%'; svg.style.transform='scale(.6)'; svg.style.opacity='0'; }
+  setTimeout(()=>{ S.map.sel=S.map.id; S.map.id=p; render(); const n=$('#mapsvg'); if(!n) return; n.style.transition='none'; n.style.transform='scale(1.4)'; n.style.opacity='0'; n.getBoundingClientRect(); n.style.transition=''; n.style.transform='none'; n.style.opacity='1'; }, 260);
+}
+function mapTo(nodeId){
+  const n = PG(nodeId); if(!n) return;
+  S.cseg='carte'; S.map.kind='tout';
+  if(n.children.length){ S.map.id=n.id; S.map.sel=null; } else { S.map.id=n.parent||'world'; S.map.sel=n.id; }
+  S.tab='carte'; S.stack=[]; render(true);
+}
+function sheetUnplaced(){
+  const list = [...W.values()].filter(w=>!PL[w.id]);
+  openSheet(`<h2>Vins pas encore sur la carte</h2><div class="pad"><p class="prose" style="font-size:14px">Leur pays ou leur appellation manque, ou n’est pas dans le référentiel. L’IA peut retrouver l’origine et les coordonnées de chacun.</p>
+    ${list.map(w=>wineRow(w,'',[w.appellation,w.region,w.country].filter(Boolean).join(' · ')||'Origine inconnue','sheetwine')).join('')}</div>
+    <div class="stack">${S.engine?`<button class="btn" data-act="locateall">Localiser avec l’IA (${list.length})</button>`:`<button class="btn" data-act="keyhelpsheet">Ajouter ma clé Gemini pour localiser</button>`}<button class="btn alt" data-act="closesheet">Fermer</button></div>`);
+}
+/* demande à l'IA l'origine et les coordonnées des vins sans lieu (ne touche pas à ce que Jean a saisi) */
+async function locateWines(list){
+  let ok=0;
+  for(const w of list){
+    try{
+      const r = await AI.complete(aiCfg(), {producteur:w.producer, nom:w.name, millesime:w.vintage, appellation:w.appellation, region:w.region, pays:w.country, type:typeName(w)});
+      bumpScans();
+      const d = r.data||{};
+      if(d.found===false) continue;
+      const n = wineFromAI(d, r.engine);
+      ['appellation','region','country','subregion'].forEach(f=>{ if(!w[f] && n[f]){ w[f]=n[f]; w.src=w.src||{}; w.conf=w.conf||{}; w.src[f]='ia'; w.conf[f]=n.conf[f]!=null?n.conf[f]:.7; } });
+      if(n.lat!=null && n.lon!=null){ w.lat=n.lat; w.lon=n.lon; }
+      w.updated=Date.now(); await DB.put('wines', w); ok++;
+    }catch(e){ toast(e.message||'Localisation impossible pour le moment'); break; }
+  }
+  return ok;
+}
+
+/* exemples pour essayer la carte dans l'aperçu Claude (rien n'y est conservé) */
+async function loadDemo(){
+  const L = [
+    ['Domaine Courbis','Les Royes',2019,'Saint-Joseph','Vallée du Rhône','France','rouge',[['Syrah',100]],{corps:4,tanins:3,sucre:1,acidite:4,boise:2,fruite:4},[92,90]],
+    ['Château de Beaucastel','',2017,'Châteauneuf-du-Pape','Vallée du Rhône','France','rouge',[['Mourvèdre',30],['Grenache',30]],{corps:5,tanins:4,sucre:1,acidite:3,boise:2,fruite:4},[91]],
+    ['Domaine Gramenon','La Sagesse',2021,'Côtes du Rhône','Vallée du Rhône','France','rouge',[['Grenache',90]],{corps:3,tanins:2,sucre:1,acidite:3,boise:1,fruite:5},[87,85]],
+    ['Domaine William Fèvre','Montée de Tonnerre',2020,'Chablis Premier Cru','Bourgogne','France','blanc',[['Chardonnay',100]],{corps:3,tanins:1,sucre:1,acidite:5,boise:2,fruite:3},[93]],
+    ['Château Lynch-Bages','',2015,'Pauillac','Bordeaux','France','rouge',[['Cabernet sauvignon',70],['Merlot',30]],{corps:5,tanins:5,sucre:1,acidite:3,boise:4,fruite:3},[89]],
+    ['Domaine Huet','Le Mont',2019,'Vouvray','Val de Loire','France','blanc',[['Chenin blanc',100]],{corps:3,tanins:1,sucre:3,acidite:5,boise:1,fruite:4},[94]],
+    ['Vietti','Castiglione',2018,'Barolo','Piémont','Italie','rouge',[['Nebbiolo',100]],{corps:4,tanins:5,sucre:1,acidite:4,boise:2,fruite:3},[88]],
+    ['Cloudy Bay','',2023,'Marlborough','','Nouvelle-Zélande','blanc',[['Sauvignon blanc',100]],{corps:2,tanins:1,sucre:1,acidite:5,boise:1,fruite:5},[86]],
+    ['Lagavulin','16 ans',null,'Single malt Scotch whisky','Islay','Écosse','whisky',[],{},[90,92]],
+    ['Clément','VSOP',null,'Rhum agricole AOC Martinique','Martinique','France','rhum',[],{},[85]],
+  ];
+  const now = Date.now(); let i = 0;
+  for(const x of L){ i++;
+    const sp = x[6]==='whisky' || x[6]==='rhum';
+    const w = {id:'demo'+i, kind:sp?'spirit':'vin', color:sp?'spirit':x[6], category:sp?x[6]:'', producer:x[0], name:x[1], vintage:x[2], appellation:x[3], region:x[4], country:x[5],
+      grapes:x[7].map(g=>({n:g[0],p:g[1]})), prof:x[8], aromas:[], pairings:[], photos:[], src:{}, conf:{}, engine:'manuel', created:now-i*864e5, updated:now, review:false};
+    await DB.put('wines', w); W.set(w.id, w);
+    x[9].forEach(async (sc,k)=>{ const d=new Date(now-(i*23+k*61)*864e5);
+      const t = {id:'demo'+i+'_'+k, wine:w.id, date:`${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`, created:+d, mode:k?'rapide':'guidé', score:sc, note:'', with:[], occasion:'', dish:'', accord:null, place:'', photos:[],
+        nez:k?null:{intens:'Moyenne', ar:[['Poivre','Cassis','Violette'],['Agrumes','Silex'],['Tourbe','Iode']][i%3]}, profile:profileKey(w)};
+      T.push(t); await DB.put('tastings', t); });
+  }
+}
+/* ---------- profil et statistiques ---------- */
+const AXES = [['sucre','Sucre'],['acidite','Acidité'],['tanins','Tanins'],['corps','Corps'],['boise','Boisé'],['fruite','Fruité']];
+function tasteProfile(){
+  const scored = T.filter(t=>t.score!=null).map(t=>({t, w:W.get(t.wine)})).filter(x=>x.w && x.w.kind==='vin' && x.w.prof && Object.keys(x.w.prof).length);
+  let top = scored.filter(x=>x.t.score>=88);
+  if(top.length<3) top = scored.filter(x=>x.t.score>=80);
+  if(top.length<3) top = scored;
+  if(!top.length) return null;
+  const val = AXES.map(([k])=>{ const v=top.map(x=>x.w.prof[k]).filter(n=>n); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; });
+  const cc={}; top.forEach(x=>{ cc[x.w.color]=(cc[x.w.color]||0)+1; });
+  const col = Object.entries(cc).sort((a,b)=>b[1]-a[1])[0][0];
+  return {val, n: new Set(top.map(x=>x.w.id)).size, col, min: Math.min(...top.map(x=>x.t.score))};
+}
+function profileSentence(p){
+  const [sucre,acid,tan,corps,bois,fruit] = p.val;
+  const noun = {rouge:'rouges', blanc:'blancs', rose:'rosés', bulles:'effervescents'}[p.col] || 'vins';
+  const adj = [];
+  if(corps>=3.8) adj.push('puissants'); else if(corps && corps<=2.4) adj.push('légers'); else if(corps) adj.push('de corps moyen');
+  if(acid>=3.6) adj.push('frais'); if(fruit>=3.8) adj.push('fruités'); if(sucre>=3) adj.push('avec un peu de douceur');
+  const more = [];
+  if(p.col==='rouge' && tan){ more.push(tan>=3.8 ? 'des tanins bien présents' : tan<=2.4 ? 'des tanins souples' : 'des tanins présents mais fins'); }
+  if(bois){ more.push(bois<=2.2 ? 'peu de bois' : bois>=3.5 ? 'un boisé marqué' : 'un boisé discret'); }
+  return `Tu préfères les <b>${noun}${adj.length?' '+adj.join(', ').replace(/, ([^,]*)$/,' et $1'):''}</b>${more.length?', avec '+more.join(' et '):''}.`;
+}
+function radarSVG(val){
+  const cx=150, cy=120, R=82, n=AXES.length, pt=(i,r)=>[cx+r*Math.cos(-Math.PI/2+i*2*Math.PI/n), cy+r*Math.sin(-Math.PI/2+i*2*Math.PI/n)];
+  let s=`<svg class="radar" viewBox="0 0 300 240" width="100%" role="img" aria-label="Profil de goût">`;
+  [1,2,3,4,5].forEach(l=>{ s+=`<polygon points="${AXES.map((_,i)=>pt(i,R*l/5).map(v=>v.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="#2A2F36"/>`; });
+  AXES.forEach((a,i)=>{ const [x,y]=pt(i,R+18); s+=`<text x="${x.toFixed(1)}" y="${(y+4).toFixed(1)}" text-anchor="middle">${a[1]}</text>`; });
+  s+=`<polygon points="${val.map((v,i)=>pt(i,R*Math.max(v,.3)/5).map(n=>n.toFixed(1)).join(',')).join(' ')}" fill="#E0566B" fill-opacity=".25" stroke="#E0566B" stroke-width="2"/>`;
+  val.forEach((v,i)=>{ const [x,y]=pt(i,R*Math.max(v,.3)/5); s+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="#E0566B"/>`; });
+  return s+'</svg>';
+}
+function profileView(){
+  if(!T.length) return `<div class="card" style="padding:22px 18px"><h3>Ton profil se construit avec tes dégustations</h3><p class="prose" style="font-size:14px">Note quelques vins : Caudalie en tire ton profil de goût, tes cépages et régions préférés, et leur place sur la carte.</p><div class="stack" style="padding:6px 0 0"><button class="btn" data-act="goscan">Scanner une bouteille</button></div></div>`;
+  places();
+  const ids=[...new Set(T.map(t=>t.wine))].filter(i=>W.has(i)), ws=ids.map(i=>W.get(i));
+  const ctry = new Set(), regs = new Set();
+  ws.forEach(w=>{ const n=PL[w.id]; if(n){ const c=PLACES.country(n), r=PLACES.region(n); if(c) ctry.add(c.id); if(r) regs.add(r.id); } else { if(w.country) ctry.add('t:'+norm(w.country)); if(w.region) regs.add('t:'+norm(w.region)); } });
+  const grapes = new Set(ws.flatMap(w=>arr(w.grapes).map(g=>norm(g.n))));
+  let h = `<div class="tiles"><div class="tile"><b>${T.length}</b><span>dégustation${T.length>1?'s':''}</span></div><div class="tile"><b>${ids.length}</b><span>vins différents</span></div><div class="tile"><b>${fmtScore(avg(T.map(t=>t.score)))}</b><span>note moyenne</span></div></div>
+    <div class="tiles" style="padding-top:8px"><div class="tile"><b>${ctry.size}</b><span>pays</span></div><div class="tile"><b>${regs.size}</b><span>régions</span></div><div class="tile"><b>${grapes.size}</b><span>cépages</span></div></div>`;
+  const p = tasteProfile();
+  if(p) h += `<div class="card"><h3>Profil de goût</h3>${radarSVG(p.val)}<p class="prose" style="margin:0">${profileSentence(p)} Calculé sur ${p.n} vin${p.n>1?'s':''} noté${p.n>1?'s':''} ${fmtScore(p.min)} ou plus, d’après le profil estimé de chaque fiche.</p></div>`;
+  else h += `<div class="card"><h3>Profil de goût</h3><p class="prose" style="font-size:14px;margin:6px 0 0">Il apparaîtra quand tu auras noté des vins dont la fiche a un profil de goût (rempli par l’IA au scan).</p></div>`;
+  const ar = {}; T.forEach(t=>arr(t.nez&&t.nez.ar).forEach(a=>{ ar[a]=(ar[a]||0)+1; }));
+  const topAr = Object.entries(ar).sort((a,b)=>b[1]-a[1]).slice(0,10);
+  if(topAr.length) h += `<div class="sec"><div class="sh">Arômes que tu perçois le plus</div><div class="chips" style="margin-top:10px">${topAr.map(([a,n])=>`<span class="tag">${esc(a)} <span style="color:var(--mute)">${n}</span></span>`).join('')}</div></div>`;
+  const regName = w => { const n=PL[w.id]; const r=n&&(PLACES.region(n)||PLACES.country(n)); return r ? r.name : (w.region||w.country||''); };
+  const agg = keyf => { const m={}; T.forEach(t=>{ const w=W.get(t.wine); if(!w) return; const k=keyf(w); if(!k) return; (m[k]=m[k]||[]).push(t.score); }); return Object.entries(m).map(([k,a])=>({k,n:a.length,avg:avg(a.filter(x=>x!=null))})).sort((a,b)=>S.profBy==='n'?b.n-a.n||b.avg-a.avg:b.avg-a.avg||b.n-a.n).slice(0,5); };
+  const block = (title, rows) => { if(!rows.length) return ''; const vals=rows.map(x=>S.profBy==='n'?x.n:x.avg), mx=Math.max(...vals), mn=S.profBy==='n'?0:Math.min(...vals)-5;
+    return `<div class="sec"><div class="sh">${title}</div>${rows.map((x,i)=>`<div class="hbar"><b>${esc(x.k)}</b><span class="track"><i style="width:${Math.max(4,(vals[i]-mn)/((mx-mn)||1)*100)}%;background:var(--rouge)"></i></span><em>${S.profBy==='n'?x.n:fmtScore(x.avg)}</em></div>`).join('')}</div>`; };
+  h += `<div class="pad" style="margin-top:18px;display:flex;justify-content:space-between;align-items:center"><h2 style="font-size:17px">Mes tops</h2><div class="tg"><button class="${S.profBy==='n'?'on':''}" data-act="profby" data-v="n">Par nombre</button><button class="${S.profBy==='avg'?'on':''}" data-act="profby" data-v="avg">Par note</button></div></div>`;
+  h += block('Cépages', agg(w=>arr(w.grapes)[0] && w.grapes[0].n)) + block('Régions', agg(regName)) + block('Domaines et maisons', agg(w=>w.producer||w.name));
+  const cc={}; T.forEach(t=>{ const w=W.get(t.wine); if(w){ const k=w.kind==='spirit'?'spirit':w.color; cc[k]=(cc[k]||0)+1; } });
+  const ccr = Object.entries(cc).sort((a,b)=>b[1]-a[1]);
+  if(ccr.length>1) h += `<div class="sec"><div class="sh">Par type</div>${ccr.map(([k,n])=>`<div class="hbar"><b>${COLNAME[k]||k}</b><span class="track"><i style="width:${n/ccr[0][1]*100}%;background:${COL[k]||'var(--rouge)'}"></i></span><em>${n}</em></div>`).join('')}</div>`;
+  const now = new Date(), months = [];
+  for(let i=11;i>=0;i--){ const d=new Date(now.getFullYear(), now.getMonth()-i, 1); months.push(`${d.getFullYear()}-${pad2(d.getMonth()+1)}`); }
+  const cnt = months.map(m=>T.filter(t=>t.date.startsWith(m)).length), mx = Math.max(1,...cnt);
+  h += `<div class="sec"><div class="sh">Dégustations par mois</div><div class="mbars">${months.map((m,i)=>`<div><i class="${i===months.length-1?'hi':''}" style="height:${cnt[i]/mx*70+4}px" title="${cnt[i]}"></i>${MOIS[+m.slice(5)-1].replace('.','')}</div>`).join('')}</div></div>`;
+  return h;
+}
+
 /* ================= ONGLETS À VENIR ================= */
 function vSoon(tab){
   const info = {
@@ -811,7 +1001,7 @@ function confirmSheet(t, msg, act, id, btn){
 
 /* ================= RENDU ================= */
 const TABS=[['journal','Journal',I.journal],['carte','Carte',I.carte],['scan','Scanner',I.scan],['accords','Accords',I.accords],['learn','Apprendre',I.learn]];
-const VIEWS={journal:vJournal, carte:()=>vSoon('carte'), scan:vScan, accords:()=>vSoon('accords'), learn:()=>vSoon('learn')};
+const VIEWS={journal:vJournal, carte:vCarte, scan:vScan, accords:()=>vSoon('accords'), learn:()=>vSoon('learn')};
 const SCREENS={wine:vWine, taste:vTaste, tasting:vTasting, scanres:vScanRes, edit:vEdit, search:vSearch, settings:vSettings, keyhelp:vKeyHelp};
 function render(reset){
   const sc=$('#screen'), y=sc.scrollTop, t=top();
@@ -830,6 +1020,25 @@ document.addEventListener('click', async e=>{
   const a=el.dataset.act, v=el.dataset.v, id=el.dataset.id, ts=S.ts;
   switch(a){
     case 'tab': goTab(v); break;
+    // carte
+    case 'cseg': S.cseg=v; render(true); break;
+    case 'mkind': S.map.kind=v; render(); break;
+    case 'mmode': S.map.mode=v; render(); break;
+    case 'mapgo': S.map.id=id; S.map.sel=null; render(); break;
+    case 'maptap': { const r=el.getBoundingClientRect(), vb=el.viewBox.baseVal, k=vb.width/r.width; const x=(e.clientX-r.left)*k, y=(e.clientY-r.top)*k;
+      let best=null, bd=1e9; el.querySelectorAll('.mk').forEach(g=>{ const d=Math.hypot(+g.dataset.x-x,+g.dataset.y-y)-(g.dataset.hot==='1'?6:0); if(d<bd){ bd=d; best=g; } });
+      if(!best || bd>28) break;
+      if(best.dataset.kind==='zoom') mapZoom(best.dataset.id, +best.dataset.x, +best.dataset.y); else { S.map.sel = S.map.sel===best.dataset.id?null:best.dataset.id; render(); }
+      break; }
+    case 'zoomchip': { const svg=$('#mapsvg'); const g=svg&&[...svg.querySelectorAll('.mk')].find(x=>x.dataset.id===id); mapZoom(id, g?+g.dataset.x:179, g?+g.dataset.y:150); break; }
+    case 'pick': S.map.sel = S.map.sel===id?null:id; render(); break;
+    case 'mapin': { const kids=PG(S.map.id).children.map(c=>({c,s:MAP.stats(c,S.map)})).filter(x=>x.s.n>0 && PG(x.c).children.length).sort((a,b)=>b.s.n-a.s.n); if(kids[0]){ const svg=$('#mapsvg'); const g=svg&&[...svg.querySelectorAll('.mk')].find(x=>x.dataset.id===kids[0].c); mapZoom(kids[0].c, g?+g.dataset.x:179, g?+g.dataset.y:150); } else toast(PG(S.map.id).children.length?'Rien de goûté plus bas : touche un point pour zoomer':'Niveau le plus fin atteint'); break; }
+    case 'mapup': mapUp(); break;
+    case 'mapto': { places(); const n = PL[id]; if(n) mapTo(n); else toast('Origine inconnue : complète la fiche ou localise-la depuis la carte'); break; }
+    case 'unplaced': sheetUnplaced(); break;
+    case 'locateall': { const list=[...W.values()].filter(w=>!PL[w.id]); closeSheet(); toast('Localisation en cours…'); const n=await locateWines(list); render(); toast(n?`${n} vin${n>1?'s':''} localisé${n>1?'s':''}`:'Aucun vin localisé'); break; }
+    case 'profby': S.profBy=v; render(); break;
+    case 'demo': await loadDemo(); render(true); toast('10 vins d’exemple ajoutés'); break;
     case 'back': pop(); break;
     case 'jseg': S.tab='journal'; S.stack=[]; S.jseg=v; render(true); break;
     case 'wine': push({t:'wine', id}); break;
@@ -929,6 +1138,55 @@ document.addEventListener('submit', async e=>{
 });
 document.addEventListener('keydown', e=>{ if(e.key==='Escape'){ if($('#sheet').classList.contains('open')) closeSheet(); else if(S.stack.length){ if(top().t==='taste') S.ts=null; pop(); } } });
 addEventListener('online', ()=>{ runQueue(); if(S.tab==='scan') render(); });
+
+/* ---------- pincement sur la carte : zoom d'un niveau ---------- */
+let pz = null;
+const tdist=(a,b)=>Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+function pinchStart(cx,cy){
+  const svg=$('#mapsvg'); if(!svg) return null;
+  const r=svg.getBoundingClientRect();
+  svg.style.transition='none';
+  svg.style.transformOrigin=`${cx-r.left}px ${cy-r.top}px`;
+  return {svg, r, cx, cy, s:1};
+}
+function pinchMove(z, s){ z.s=Math.max(.45,Math.min(4,s)); z.svg.style.transform=`scale(${z.s})`; }
+function pinchEnd(z){
+  const svg=z.svg; svg.style.transition='';
+  if(z.s>1.5){
+    const vb=svg.viewBox.baseVal, k=vb.width/z.r.width, x=(z.cx-z.r.left)*k, y=(z.cy-z.r.top)*k;
+    let best=null, bd=1e9;
+    svg.querySelectorAll('.mk').forEach(g=>{ if(g.dataset.kind!=='zoom') return; const d=Math.hypot(+g.dataset.x-x,+g.dataset.y-y)-(g.dataset.hot==='1'?30:0); if(d<bd){ bd=d; best=g; } });
+    if(best){ mapZoom(best.dataset.id, +best.dataset.x, +best.dataset.y, true); return; }
+    let leaf=null, ld=1e9; svg.querySelectorAll('.mk').forEach(g=>{ const d=Math.hypot(+g.dataset.x-x,+g.dataset.y-y); if(d<ld){ ld=d; leaf=g; } });
+    svg.style.transform='none';
+    if(leaf){ S.map.sel=leaf.dataset.id; render(); } toast('Niveau le plus fin atteint');
+    return;
+  }
+  if(z.s<.75 && PG(S.map.id).parent){ mapUp(); return; }
+  svg.style.transform='none';
+}
+document.addEventListener('touchstart',e=>{
+  if(e.touches.length!==2 || !e.target.closest('#mapbox')) return;
+  const [a,b]=e.touches; e.preventDefault();
+  pz=pinchStart((a.clientX+b.clientX)/2,(a.clientY+b.clientY)/2); if(pz) pz.d0=tdist(a,b);
+},{passive:false});
+document.addEventListener('touchmove',e=>{
+  if(!pz || e.touches.length!==2) return;
+  e.preventDefault(); pinchMove(pz, tdist(e.touches[0],e.touches[1])/pz.d0);
+},{passive:false});
+document.addEventListener('touchend',e=>{ if(pz && e.touches.length<2){ const z=pz; pz=null; pinchEnd(z); } });
+document.addEventListener('touchcancel',()=>{ if(pz){ pz.svg.style.transition=''; pz.svg.style.transform='none'; pz=null; } });
+['gesturestart','gesturechange'].forEach(t=>document.addEventListener(t,e=>{ if(e.target.closest && e.target.closest('#mapbox')) e.preventDefault(); },{passive:false}));
+/* pincement au pavé tactile (ordinateur) */
+let wz=null, wt=null;
+document.addEventListener('wheel',e=>{
+  if(!e.ctrlKey || !e.target.closest('#mapbox')) return;
+  e.preventDefault();
+  if(!wz) wz=pinchStart(e.clientX,e.clientY);
+  if(!wz) return;
+  pinchMove(wz, wz.s*Math.exp(-e.deltaY/100));
+  clearTimeout(wt); wt=setTimeout(()=>{ const z=wz; wz=null; pinchEnd(z); }, 180);
+},{passive:false});
 
 /* ================= DÉMARRAGE ================= */
 async function refreshEngine(){ S.engine = await AI.engine(aiCfg()); }

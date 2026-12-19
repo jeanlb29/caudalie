@@ -48,6 +48,8 @@ window.AI = (function(){
  "region": "grande région, ex. Vallée du Rhône, Speyside",
  "subregion": "sous-région si pertinente, sinon vide",
  "country": "pays en français",
+ "lat": latitude du centre de l’appellation, du village ou de la distillerie, ex. 45.07 ; null si inconnue,
+ "lon": longitude correspondante, ex. 4.82 ; null si inconnue,
  "category": "pour un spiritueux : whisky, rhum, cognac, armagnac, calvados, gin, vodka, tequila, mezcal ou autre ; sinon vide",
  "age": "âge ou mention (12 ans, XO, VSOP...) ; vide si aucune mention d’âge",
  "cask": "type de fût si indiqué ; sinon vide",
