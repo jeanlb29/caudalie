@@ -331,3 +331,5 @@ input[type=date].inp{display:block;-webkit-appearance:none;appearance:none;line-
 .bdg span{font-size:12px;color:var(--mute)}
 .card.fab{padding:14px 10px}
 .note .lnk{padding:0;font-size:12px}
+.coach .steps{font-size:13px;color:var(--ink2);margin-top:8px}
+.coach .steps p{margin:4px 0}

@@ -1,7 +1,7 @@
 /* Caudalie — phase 1 : scanner et journal de dégustation. Données enregistrées sur l'appareil. */
 {
 const {COL, COLNAME, TYPES, WHEEL, ROBE, MOUTH, OCCASIONS, APPS, GRAPES, PROFILES, SERVED, profileKey} = REF;
-const VERSION = '1.6.0';
+const VERSION = '1.6.1';
 const $ = s => document.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
@@ -330,7 +330,9 @@ function vTaste(){
     h += `<div class="chips scroll" style="margin-top:10px">${P.wheel.map((f,i)=>`<button class="chip sm ${i===ts.fam?'on':''}" data-act="fam" data-v="${i}">${f.f}</button>`).join('')}</div>`;
     if(F.subs.length>1) h += `<div class="chips" style="margin-top:8px">${F.subs.map((s,i)=>`<button class="chip sm ${i===ts.sub?'on':''}" data-act="sub" data-v="${i}">${s[0]}</button>`).join('')}</div>`;
     h += `<div class="chips" style="margin-top:10px">${sub[1].map(a=>`<button class="chip ${ts.nez.ar.includes(a)?'on':''}" data-act="arom" data-v="${a}">${a}</button>`).join('')}</div>`;
+    h += `<form id="arform" style="display:flex;gap:8px;margin-top:12px"><input class="inp" id="ar-free" placeholder="Autre arôme, ex. réglisse" autocomplete="off" enterkeyhint="done"><button class="ib" style="height:48px;width:48px;flex:none" aria-label="Ajouter l’arôme">+</button></form>`;
     h += `<p class="prose" style="font-size:13px">${ts.nez.ar.length?`Choisis : <b>${esc(ts.nez.ar.join(', '))}</b>`:'Aucun arôme choisi pour l’instant.'}</p>`;
+    h += ts.help ? noseHelp(ts, w, P.wheel) : `<button class="btn alt sm" style="width:100%;margin-top:4px" data-act="nosehelp">Je ne sens pas grand-chose : aide-moi</button>`;
   }
   if(st==='Bouche'){
     P.mouth.forEach(([k,l,words])=>{ if(!ts.bouche[k]) ts.bouche[k]=3; h += `<div class="sl"><div class="h"><span>${l}</span><em>${words[ts.bouche[k]-1]}</em></div><input type="range" min="1" max="5" step="1" value="${ts.bouche[k]}" data-in="mouth" data-k="${k}" id="m-${k}" aria-label="${l}"></div>`; });
@@ -358,7 +360,7 @@ function vTaste(){
     h += `<label class="fl">Photos (plat, tablée, bouchon)</label><div class="pgrid">${ts.photos.map(p=>`<button data-act="tdelphoto" data-v="${esc(p)}" aria-label="Retirer la photo"><img data-ph="${esc(p)}" alt=""></button>`).join('')}<label class="padd" aria-label="Ajouter une photo">+<input type="file" accept="image/*" multiple data-in="tphoto"></label></div>`;
     if(st==='Conclusion' && !ts.blind && arr(w.aromas).length && !(ts.mode==='guidé' && coachOn())){
       h += `<div class="card" style="margin:16px 0 0"><div class="sh"><span>Arômes attendus</span><button data-act="expect">${ts.expect?'Masquer':'Comparer'}</button></div>
-        ${ts.expect?`<div class="chips" style="margin-top:10px">${w.aromas.map(a=>`<span class="tag" style="${ts.nez.ar.some(x=>norm(a).includes(norm(x))||norm(x).includes(norm(a)))?'background:#13281E;color:var(--ok)':''}">${esc(a)}</span>`).join('')}</div><p class="prose" style="font-size:13px">En vert, ceux que tu as aussi trouvés.</p>`:`<p class="prose" style="font-size:13px;margin-bottom:0">Affichés seulement à la fin, pour ne pas t’influencer.</p>`}</div>`;
+        ${ts.expect?aromaTags(w.aromas, ts.nez.ar, P.wheel):`<p class="prose" style="font-size:13px;margin-bottom:0">Affichés seulement à la fin, pour ne pas t’influencer.</p>`}</div>`;
     }
   }
   if(ts.mode==='guidé' && !ts.blind && coachOn() && st!=='Conclusion') h += coachCard(ts, w, st, P);
@@ -1406,6 +1408,52 @@ function vNose(v){
   return h;
 }
 
+/* ---------- arômes : rapprocher les mots de l'IA de la roue (même arôme = 1, même famille = 0,5) ---------- */
+const AROSYN = {'fruits rouges':'Fraise','petits fruits rouges':'Framboise','fruits noirs':'Mûre','baies noires':'Mûre','agrumes':'Citron','citron vert':'Citron','zeste':'Citron','fleurs':'Violette','floral':'Violette','epices douces':'Cannelle','epices':'Poivre','poivre noir':'Poivre','boise':'Vanille','bois':'Vanille','chene':'Vanille','toaste':'Toast','grille':'Toast','torrefaction':'Café','torrefie':'Café','moka':'Café','chocolat':'Cacao','minerali':'Pierre mouillée','mineral':'Pierre mouillée','pierre a fusil':'Silex','fume':'Fumée','sous bois':'Sous-bois','humus':'Sous-bois','terre':'Sous-bois','terreux':'Sous-bois','herbe':'Herbe coupée','vegetal':'Herbe coupée','herbace':'Herbe coupée','garrigue':'Thym','herbes de provence':'Thym','griotte':'Cerise','kirsch':'Cerise','confiture':'Mûre','fruits confits':'Figue sèche','fruits secs':'Noix','pruneau':'Prune','fruits blancs':'Poire','fruits jaunes':'Pêche','fruits a noyau':'Pêche','fruits exotiques':'Ananas','tropical':'Ananas','salin':'Iode','embruns':'Iode','levure':'Brioche','viennoiserie':'Brioche','beurre':'Beurre','reglisse':'Réglisse','tabac':'Tabac','epice':'Poivre'};
+function aromaLoc(a, wheel){
+  const n = PAIR.norm(a).trim(); if(!n) return null;
+  const items = []; wheel.forEach((F,fi)=>F.subs.forEach((s,si)=>s[1].forEach(it=>items.push({it, fi, si, k:PAIR.norm(it)}))));
+  let x = items.find(i=>i.k===n) || items.find(i=>i.k.length>=4 && (n.includes(i.k) || i.k.includes(n) && n.length>=4));
+  if(x) return x;
+  const key = Object.keys(AROSYN).sort((a,b)=>b.length-a.length).find(k=>n.includes(k));
+  if(key){ x = items.find(i=>i.it===AROSYN[key]); if(x) return x; }
+  for(let fi=0; fi<wheel.length; fi++){ const F=wheel[fi]; for(let si=0; si<F.subs.length; si++){ if(n.includes(PAIR.norm(F.subs[si][0]).trim())) return {it:null, fi, si}; } if(n.includes(PAIR.norm(F.f).trim())) return {it:null, fi, si:-1}; }
+  return null;
+}
+/* 1 = trouvé, 0,5 = bonne famille, 0 = pas trouvé */
+function aromaHit(exp, picks, wheel){
+  const ne = norm(exp);
+  if(picks.some(x=>{ const nx=norm(x); return nx===ne || nx.length>=4 && ne.includes(nx) || ne.length>=4 && nx.includes(ne); })) return 1;
+  const e = aromaLoc(exp, wheel); if(!e) return 0;
+  const ps = picks.map(x=>aromaLoc(x, wheel)).filter(Boolean);
+  if(e.it && ps.some(p=>p.it===e.it)) return 1;
+  if(e.si>=0 && ps.some(p=>p.fi===e.fi && p.si===e.si)) return e.it ? .5 : 1;
+  if(ps.some(p=>p.fi===e.fi)) return .5;
+  return 0;
+}
+function aromaTags(exps, picks, wheel){
+  return `<div class="chips" style="margin-top:10px">${exps.map(a=>{ const h=aromaHit(a, picks, wheel); return `<span class="tag" style="${h>=1?'background:#13281E;color:var(--ok)':h>0?'background:#2E2214;color:var(--warn)':''}">${esc(a)}</span>`; }).join('')}</div><p class="tip">En vert, ceux que tu as trouvés ; en orange, ceux dont tu as trouvé la famille (c’est déjà très bien).</p>`;
+}
+/* aide « je ne sens rien » : méthode + petite liste à reconnaître plutôt qu'à deviner */
+function noseShort(ts, w, wheel){
+  if(ts.short) return ts.short;
+  const exp = [], seen = new Set();
+  arr(w.aromas).forEach(a=>{ const l = aromaLoc(a, wheel); if(l && l.it && !seen.has(l.it) && exp.length<3){ seen.add(l.it); exp.push(l); } });
+  const used = new Set(exp.map(l=>l.fi)), out = exp.map(l=>l.it);
+  const others = shuffle(wheel.map((F,fi)=>({F,fi})).filter(x=>!used.has(x.fi)));
+  for(const {F} of others){ if(out.length>=6) break; const s = pick(F.subs,1)[0]; out.push(pick(s[1],1)[0]); }
+  while(out.length<6){ const F = pick(wheel,1)[0], it = pick(pick(F.subs,1)[0][1],1)[0]; if(!out.includes(it)) out.push(it); }
+  return ts.short = shuffle(out);
+}
+function noseHelp(ts, w, wheel){
+  let h = `<div class="card coach"><div class="ch">${I.spark}<span>Aide au nez</span></div>
+    <div class="q">Personne ne naît avec un nez : c’est de la mémoire, et ça s’entraîne. Sentir peu de choses est normal, surtout sur un vin jeune ou servi trop froid.</div>
+    <div class="steps"><p><b>1.</b> Verre rempli au tiers : fais-le tourner dix secondes.</p><p><b>2.</b> Petites inspirations courtes, bouche entrouverte, plutôt qu’une grande bouffée.</p><p><b>3.</b> Une seule question à la fois : du fruit ? des fleurs ? des épices ? du bois ?</p><p><b>4.</b> Goûte, puis expire par le nez : en bouche, les arômes ressortent souvent mieux.</p></div>`;
+  if(!ts.blind){ const sh = noseShort(ts, w, wheel);
+    h += `<div class="q" style="margin-top:12px">Plus facile : reconnaître plutôt que deviner. Sens-tu l’un de ceux-ci ?</div><div class="chips" style="margin-top:10px">${sh.map(a=>`<button class="chip ${ts.nez.ar.includes(a)?'on':''}" data-act="arom" data-v="${esc(a)}">${esc(a)}</button>`).join('')}</div><p class="tip">Certains sont typiques de ce vin, d’autres non : coche seulement ce que tu reconnais.</p>`; }
+  return h + `</div>`;
+}
+
 /* ---------- coach de dégustation ---------- */
 const coachOn = () => S.set.coach!==false;
 const FRUITQ = {rouge:[['rouges','Fruits rouges'],['noirs','Fruits noirs']], blanc:[['verts','Agrumes, fruits verts'],['jaunes','Fruits jaunes, exotiques']], rose:[['rouges','Fruits rouges'],['agrumes','Agrumes et fleurs']], bulles:[['fruit','Fruit frais'],['levures','Brioche, levures']],
@@ -1439,7 +1487,7 @@ function coachScore(ts, w){
   const X = expectOf(w), P = PROFILES[ts.profile]||PROFILES.rouge, c = ts.coach||{}, parts = [];
   if(X.robe!=null && ts.robe.teinte){ const d=Math.abs(P.robe.findIndex(r=>r[0]===ts.robe.teinte)-X.robe); parts.push(['Couleur', d===0?1:d===1?.6:0]); }
   if(X.fruit && c.fruit) parts.push([X.pk==='whisky'?'Tourbe':X.pk==='rhum'?'Style de rhum':'Famille de fruits', c.fruit===X.fruit?1:0]);
-  if(X.aromas.length && ts.nez.ar.length){ const found = X.aromas.filter(a=>ts.nez.ar.some(x=>norm(a).includes(norm(x))||norm(x).includes(norm(a)))).length; parts.push(['Arômes', Math.min(1, found/Math.min(3,X.aromas.length))]); }
+  if(X.aromas.length && ts.nez.ar.length){ const found = X.aromas.reduce((s,a)=>s+aromaHit(a, ts.nez.ar, P.wheel),0); parts.push(['Arômes', Math.min(1, found/Math.min(3,X.aromas.length))]); }
   const ks = P.mouth.filter(m=>X.m[m[0]]!=null);
   if(ks.length) parts.push(['Bouche', ks.reduce((a,[k])=>{ const d=Math.abs(ts.bouche[k]-X.m[k]); return a+(d===0?1:d===1?.6:0); },0)/ks.length]);
   if(!parts.length) return null;
@@ -1476,7 +1524,7 @@ function coachCard(ts, w, st, P){
   if(st==='Conclusion'){
     const r = coachScore(ts, w); if(!r) return '';
     let b = `<div class="q">Bilan : ${r.pct} % de concordance</div>${r.parts.map(([k,s])=>`<div class="hbar"><b>${k}</b><span class="track"><i style="width:${Math.max(3,Math.round(s*100))}%;background:${s>=.8?'var(--ok)':s>=.5?'var(--blanc)':'var(--rouge)'}"></i></span><em>${Math.round(s*100)} %</em></div>`).join('')}`;
-    if(X.aromas.length) b += `<div class="chips" style="margin-top:10px">${X.aromas.map(a=>`<span class="tag" style="${ts.nez.ar.some(x=>norm(a).includes(norm(x))||norm(x).includes(norm(a)))?'background:#13281E;color:var(--ok)':''}">${esc(a)}</span>`).join('')}</div><p class="tip">Arômes attendus ; en vert, ceux que tu as trouvés.</p>`;
+    if(X.aromas.length) b += `<div class="sub" style="margin-top:12px">Arômes attendus</div>${aromaTags(X.aromas, ts.nez.ar, P.wheel)}`;
     b += `<p class="expl">${r.pct>=80?'Très bon œil, bon nez : tu lis ce vin comme un pro.':r.pct>=50?'Bonne base. Les écarts sont normaux : chaque bouteille, chaque millésime a son caractère.':'C’est normal au début : refais l’exercice avec des vins très typés (un sauvignon de Loire, une syrah du Rhône), les repères viennent vite.'}</p>`;
     return box(b);
   }
@@ -1954,6 +2002,7 @@ document.addEventListener('click', async e=>{
       if(Object.keys(G.ans).length===G.qs.length && !G.saved){ G.saved=true; const w = G.src==='draft' ? S.draft&&S.draft.w : W.get(G.id); Ldef().guess.push({date:today(), name:w?label(w):'', wine:G.src==='draft'?null:G.id, ok:G.qs.filter((q,i)=>G.ans[i]===q.a).length, n:G.qs.length}); await saveL(); }
       render(); break; }
     case 'coachq': ts.coach.fruit=v; render(); break;
+    case 'nosehelp': ts.help=true; render(); break;
     case 'coachb': ts.coach.bouche=!ts.coach.bouche; render(); break;
     case 'blindpick': startTasting(id); S.ts.blind={grape:'', region:'', vintage:''}; S.ts.mode='guidé'; render(true); break;
     case 'back': pop(); break;
@@ -2056,6 +2105,7 @@ document.addEventListener('submit', async e=>{
   e.preventDefault();
   const f=e.target;
   if(f.id==='editform') submitEdit(f);
+  if(f.id==='arform' && S.ts){ const v=($('#ar-free').value||'').trim(); if(v){ const a=cap(v); if(!S.ts.nez.ar.includes(a)) S.ts.nez.ar.push(a); render(); } }
   if(f.id==='fform'){ const k=f.dataset.k, i=$('#f-val'); setField(S.draft.w, k, i?i.value:''); closeSheet(); render(); }
   if(f.id==='codeform'){ const c=($('#code-in').value||'').replace(/\D/g,''); if(!AI.validEAN(c)){ toast('Un code-barres compte 8 ou 13 chiffres'); return; } closeSheet(); lookupCode(c); }
   if(f.id==='personform'){ const n=($('#person-in').value||'').trim(); if(n && !S.set.people.includes(n)){ S.set.people.push(n); await saveSet(); if(S.ts && f.dataset.t) S.ts.with.push(n); } closeSheet(); render(); }

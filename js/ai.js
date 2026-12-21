@@ -58,7 +58,7 @@ window.AI = (function(){
  "volume_cl": 75 ou null,
  "on_label": ["liste des champs réellement lus sur l'étiquette, parmi producer, name, vintage, appellation, region, country, grapes, abv, volume_cl, age, cask"],
  "confidence": {"producer": 0.0-1.0, "name": 0-1, "vintage": 0-1, "appellation": 0-1, "region": 0-1, "country": 0-1, "grapes": 0-1, "abv": 0-1, "color": 0-1},
- "aromas": ["5 à 8 arômes typiques, mots courts en français"],
+ "aromas": ["5 à 8 arômes typiques, un mot ou deux chacun, choisis autant que possible dans cette liste : ${[...new Set([REF.WHEEL, REF.PROFILES.whisky.wheel, REF.PROFILES.rhum.wheel, REF.PROFILES.brandy.wheel, REF.PROFILES.gin.wheel].flat().flatMap(f=>f.subs.flatMap(x=>x[1])))].join(', ')}"],
  "style": "une phrase courte sur le style",
  "profile": {"corps": 1-5, "tanins": 1-5, "sucre": 1-5, "acidite": 1-5, "boise": 1-5, "fruite": 1-5, "tourbe": 1-5 (spiritueux seulement, 1 = aucune fumée)},
  "serve_temp": "ex. 16–17 °C",

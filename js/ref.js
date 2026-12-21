@@ -12,12 +12,12 @@ const TYPES = [
 ];
 
 const WHEEL = [
- {f:'Fruité', c:'#E0566B', subs:[['Fruits rouges',['Fraise','Framboise','Cerise','Groseille']],['Fruits noirs',['Mûre','Cassis','Myrtille','Cerise noire']],['Fruits blancs',['Pomme','Poire','Pêche','Coing']],['Agrumes',['Citron','Pamplemousse','Orange']],['Exotiques',['Ananas','Mangue','Fruit de la passion']],['Fruits secs',['Amande','Noisette','Noix','Figue sèche','Raisin sec']]]},
- {f:'Floral', c:'#F29AAB', subs:[['Fleurs',['Violette','Rose','Aubépine','Tilleul','Acacia','Fleur d’oranger']]]},
- {f:'Végétal', c:'#7FB685', subs:[['Herbacé',['Herbe coupée','Poivron','Buis','Menthe']],['Garrigue',['Thym','Romarin','Laurier']]]},
+ {f:'Fruité', c:'#E0566B', subs:[['Fruits rouges',['Fraise','Framboise','Cerise','Groseille']],['Fruits noirs',['Mûre','Cassis','Myrtille','Cerise noire','Prune']],['Fruits blancs',['Pomme','Poire','Pêche','Abricot','Coing']],['Agrumes',['Citron','Pamplemousse','Orange']],['Exotiques',['Ananas','Mangue','Fruit de la passion','Litchi']],['Fruits secs',['Amande','Noisette','Noix','Figue sèche','Raisin sec']]]},
+ {f:'Floral', c:'#F29AAB', subs:[['Fleurs',['Violette','Rose','Fleurs blanches','Aubépine','Tilleul','Acacia','Fleur d’oranger']]]},
+ {f:'Végétal', c:'#7FB685', subs:[['Herbacé',['Herbe coupée','Poivron','Buis','Menthe']],['Garrigue',['Thym','Romarin','Laurier','Olive']]]},
  {f:'Épicé', c:'#D9923B', subs:[['Épices',['Poivre','Réglisse','Cannelle','Clou de girofle','Muscade']]]},
  {f:'Boisé', c:'#B08A6A', subs:[['Fût',['Vanille','Cèdre','Toast','Noix de coco']],['Torréfié',['Café','Cacao','Tabac','Caramel']],['Fumé',['Tourbe','Fumée','Goudron']]]},
- {f:'Minéral', c:'#8FA3B8', subs:[['Minéral',['Craie','Silex','Graphite','Iode','Pierre mouillée']]]},
+ {f:'Minéral', c:'#8FA3B8', subs:[['Minéral',['Craie','Silex','Graphite','Iode','Pierre mouillée','Pétrole']]]},
  {f:'Animal', c:'#8C6B5D', subs:[['Animal',['Cuir','Gibier','Lard fumé']],['Sous-bois',['Champignon','Sous-bois','Truffe']]]},
  {f:'Pâtissier', c:'#C9A46A', subs:[['Pâtisserie',['Brioche','Beurre','Miel','Pain grillé']]]},
 ];
