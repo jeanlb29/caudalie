@@ -1,7 +1,7 @@
 /* Caudalie — phase 1 : scanner et journal de dégustation. Données enregistrées sur l'appareil. */
 {
 const {COL, COLNAME, TYPES, WHEEL, ROBE, MOUTH, OCCASIONS, APPS, GRAPES, PROFILES, SERVED, profileKey} = REF;
-const VERSION = '1.6.1';
+const VERSION = '1.7.0';
 const $ = s => document.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
@@ -22,7 +22,7 @@ const S = {
   draft:null, ts:null, edit:null, pendingCode:null, engine:null,
   cseg:'carte', map:{id:'world', sel:null, kind:'tout', mode:'goutes', cam:null}, profBy:'n',
   L:{done:{}, levels:{}, quiz:{}, blind:[]}, F:{}, lq:{}, aq:'', gq:'', vsel:null, quiz:null, dailyQ:null, daily:null,
-  acc:{seg:'plat', q:'', cats:[], wine:null, menu:['','','',''], ai:{}, busy:null}
+  fq:{}, acc:{seg:'plat', q:'', cats:[], wine:null, menu:['','','',''], ai:{}, busy:null}
 };
 let W = new Map(), T = [], E = [], Q = [];
 
@@ -1123,47 +1123,16 @@ function myWinesHtml(ws, empty){
 }
 function vFiche(v){
   places();
-  if(v.k==='r'){
-    const r = regionFiche(v.id); if(!r) return hdr('Fiche introuvable');
-    const [id,name,node,intro,climat,sols,cep,styles,apps,rep] = r;
-    let h = hdr(esc(name),{small:'Région'});
-    h += `<div class="pad"><p class="prose" style="font-size:16px;color:var(--ink)">${esc(intro)}</p><div class="kv"><span>Climat</span><span>${esc(climat)}</span><span>Sols</span><span>${esc(sols)}</span><span>Cépages</span><span>${esc(cep)}</span><span>Styles</span><span>${esc(styles)}</span></div></div>`;
-    h += `<div class="sec"><div class="sh">Appellations principales</div><div class="chips" style="margin-top:10px">${apps.map(a=>{ const n=Object.values(PLACES.G).find(x=>x.lvl!=='pays' && norm(x.name)===norm(a)); return n?`<button class="chip sm" data-act="fiche" data-k="a" data-id="${esc(n.id)}">${esc(a)}</button>`:`<span class="tag">${esc(a)}</span>`; }).join('')}</div></div>`;
-    h += `<div class="sec"><div class="sh">3 vins repères pour comprendre</div>${rep.map(x=>`<div class="row"><span class="m"><b style="white-space:normal;font-weight:500">${esc(x)}</b></span></div>`).join('')}</div>`;
-    const ws = PG(node) ? [...W.values()].filter(w=>PL[w.id] && PLACES.anc(PL[w.id]).includes(node)) : [];
-    h += `<div class="sec"><div class="sh">Mes vins de cette région</div><div style="margin-top:4px">${myWinesHtml(ws,'Pas encore dans ton journal.')}</div></div>`;
-    const vr = Object.keys(LR.VINT.rows).filter(k=>norm(k).includes(norm(name).slice(0,6)));
-    if(vr.length) h += `<div class="btns"><button class="btn alt" data-act="vint">Voir les millésimes</button></div>`;
-    if(PG(node)) h += `<div class="btns"><button class="btn alt" data-act="mapnode" data-id="${esc(node)}">${I.pin} Voir sur la carte</button></div>`;
-    return h;
-  }
-  if(v.k==='c'){
-    const g = grapeFiche(v.id); if(!g) return hdr('Fiche introuvable');
-    const [name,col,orig,ar,regs,styles,acc,intro] = g;
-    let h = hdr(esc(name),{small:`Cépage ${col}`});
-    h += `<div class="pad"><p class="prose" style="font-size:16px;color:var(--ink)">${esc(intro)}</p><div class="kv"><span>Origine</span><span>${esc(orig)}</span><span>Arômes</span><span>${esc(ar)}</span><span>Régions phares</span><span>${esc(regs)}</span><span>Styles</span><span>${esc(styles)}</span><span>Accords</span><span>${esc(acc)}</span></div></div>`;
-    const ws = [...W.values()].filter(w=>arr(w.grapes).some(x=>norm(x.n)===norm(name) || (norm(name)==='syrah'&&norm(x.n)==='shiraz')));
-    h += `<div class="sec"><div class="sh">Mes vins de ce cépage</div><div style="margin-top:4px">${myWinesHtml(ws,'Pas encore dans ton journal.')}</div></div>`;
-    return h;
-  }
-  if(v.k==='s'){
-    const s = LR.SPIRITS.find(x=>x[0]===v.id); if(!s) return hdr('Fiche introuvable');
-    const [id,name,node,intro,kv,notes] = s;
-    let h = hdr(esc(name),{small:'Spiritueux'});
-    h += `<div class="pad"><p class="prose" style="font-size:16px;color:var(--ink)">${esc(intro)}</p><div class="kv">${kv.map(([k,x])=>`<span>${esc(k)}</span><span>${esc(x)}</span>`).join('')}</div></div>`;
-    if(notes.length) h += `<div class="sec"><div class="sh">Repères de style</div>${notes.map(x=>`<div class="row"><span class="m"><b style="white-space:normal;font-weight:500">${esc(x)}</b></span></div>`).join('')}</div>`;
-    const kids = PG(node) ? PG(node).children.map(PG).filter(n=>n.lvl==='distillerie'||n.lvl==='région').slice(0,12) : [];
-    if(kids.length) h += `<div class="sec"><div class="sh">${kids[0].lvl==='région'?'Régions':'Distilleries'}</div><div class="chips" style="margin-top:10px">${kids.map(n=>`<span class="tag">${esc(n.name)}</span>`).join('')}</div></div>`;
-    const ws = PG(node) ? [...W.values()].filter(w=>w.kind==='spirit' && PL[w.id] && PLACES.anc(PL[w.id]).includes(node)) : [...W.values()].filter(w=>profileKey(w)===id);
-    h += `<div class="sec"><div class="sh">Mes bouteilles</div><div style="margin-top:4px">${myWinesHtml(ws,'Pas encore dans ton journal.')}</div></div>`;
-    if(PG(node)) h += `<div class="btns"><button class="btn alt" data-act="mapnode" data-id="${esc(node)}">${I.pin} Voir sur la carte</button></div>`;
-    return h;
-  }
+  if(v.k==='r'){ const r = regionFiche(v.id); return r ? vFicheR(r) : hdr('Fiche introuvable'); }
+  if(v.k==='c'){ const g = grapeFiche(v.id); return g ? vFicheC(g) : hdr('Fiche introuvable'); }
+  if(v.k==='s'){ const sp = LR.SPIRITS.find(x=>x[0]===v.id); return sp ? vFicheS(sp) : hdr('Fiche introuvable'); }
   /* appellation : données du référentiel, fiche détaillée générée à la demande */
   const n = PG(v.id); if(!n) return hdr('Fiche introuvable');
   const path = PLACES.anc(n.id).slice(1,-1).map(x=>PG(x).name).join(' › ');
   let h = hdr(esc(n.name),{small:`Appellation · ${esc(path)}`});
-  if(n.info) h += `<div class="card"><div class="kv" style="margin-top:0"><span>Cépages</span><span>${esc(n.info.cep)}</span><span>Sols</span><span>${esc(n.info.sol)}</span><span>Style</span><span>${esc(n.info.style)}</span></div></div>`;
+  const loc = locator(n.id, COL.rouge);
+  if(loc) h += `<div class="fh"><p>${esc(path.split(' › ').reverse().join(', '))}</p>${loc}</div>`;
+  if(n.info) h += facts([['grape','Cépages',n.info.cep],['sol','Sols',n.info.sol],['style','Style',n.info.style]]);
   const gen = S.F[n.id];
   if(gen) h += `<div class="sec"><div class="sh">Fiche détaillée <span class="pill warn">générée, non relue</span></div><p class="prose" style="font-size:15px">${esc(gen.intro||'')}</p><div class="kv">${[['Cépages',gen.cepages],['Sols',gen.sols],['Style',gen.style],['Règles clés',gen.regles],['Prix habituel',gen.prix],['Garde',gen.garde],['Accords',gen.accords]].filter(x=>x[1]).map(([k,x])=>`<span>${k}</span><span>${esc(x)}</span>`).join('')}</div></div>`;
   else h += `<div class="stack"><button class="btn alt" data-act="genfiche" data-id="${esc(n.id)}">${I.spark} Générer la fiche détaillée avec l’IA</button></div>`;
@@ -1773,6 +1742,120 @@ function vLearn(){
 }
 
 
+/* ---------- fiches théoriques : présentation pédagogique ---------- */
+const L3 = LEARN3;
+const FI = {
+  climat: sv('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',16,2),
+  sol: sv('<path d="M3 17l5-6 4 4 3-3 6 5"/><path d="M3 21h18"/>',16,2),
+  style: sv('<path d="M8 3h8l-1 7a3 3 0 0 1-6 0z"/><path d="M12 13v7M9 21h6"/>',16,2),
+  grape: sv('<circle cx="9" cy="10" r="3"/><circle cx="15" cy="10" r="3"/><circle cx="12" cy="15" r="3"/><path d="M12 7V3"/>',16,2),
+  origin: sv('<path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',16,2),
+  plate: sv('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/>',16,2),
+  cold: sv('<path d="M12 2v20M4 6l16 12M20 6L4 18"/>',15,2),
+  hot: sv('<circle cx="12" cy="12" r="5"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/>',15,2),
+  dot: sv('<circle cx="12" cy="12" r="3"/>',16,2),
+};
+const facts = rows => `<div class="facts">${rows.filter(r=>r[1]).map(([ic,k,v])=>`<div><i>${FI[ic]||FI.dot}</i><span><b>${esc(k)}</b>${esc(v)}</span></div>`).join('')}</div>`;
+const keysList = (t, l) => l && l.length ? `<div class="sec"><div class="sh">${t}</div><ol class="keys">${l.map(k=>`<li>${esc(k)}</li>`).join('')}</ol></div>` : '';
+const dyk = t => t ? `<div class="dyk"><b>Le saviez-vous ?</b><p>${esc(t)}</p></div>` : '';
+/* petite carte de situation : le pays, et un point sur la région */
+function locator(nodeId, color){
+  const n = PG(nodeId), c = n && PLACES.country(nodeId), rings0 = c && c.poly && GEO.poly[c.poly];
+  if(!n || !n.ll || !rings0) return '';
+  const [lo, la] = n.ll, rings = rings0.filter(r=>r.some(p=>Math.abs(p[0]-lo)<14 && Math.abs(p[1]-la)<11));
+  if(!rings.length) return '';
+  let x0=1e9, x1=-1e9, y0=1e9, y1=-1e9; rings.forEach(r=>r.forEach(([x,y])=>{ if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; }));
+  const k = Math.cos((y0+y1)/2*Math.PI/180), W = 104, pad = 5, sc = Math.min((W-2*pad)/((x1-x0)*k||1), (W-2*pad)/((y1-y0)||1));
+  const ox = (W-(x1-x0)*k*sc)/2, oy = (W-(y1-y0)*sc)/2, P = (x,y) => [(ox+(x-x0)*k*sc).toFixed(1), (oy+(y1-y)*sc).toFixed(1)];
+  const d = rings.map(r=>{ const st = Math.max(1, Math.floor(r.length/250)); let s=''; for(let i=0;i<r.length;i+=st){ const q=P(r[i][0],r[i][1]); s+=(s?'L':'M')+q[0]+' '+q[1]; } return s+'Z'; }).join('');
+  const [px,py] = P(lo,la);
+  return `<svg class="loc" viewBox="0 0 ${W} ${W}" width="${W}" height="${W}" role="img" aria-label="Situation de ${esc(n.name)}"><path d="${d}" fill="#2A2F36" stroke="#3A4048" stroke-width=".8"/><circle cx="${px}" cy="${py}" r="10" fill="${color}" opacity=".25"/><circle cx="${px}" cy="${py}" r="4.5" fill="${color}" stroke="#0E1013" stroke-width="1.5"/></svg>`;
+}
+const fhero = (txt, side) => `<div class="fh"><p>${esc(txt)}</p>${side||''}</div>`;
+/* mini quiz de deux questions, gardé le temps de la session */
+function ficheQuiz(key, mk){
+  const F = S.fq[key] = S.fq[key] || {qs: mk().filter(q=>q && q.o.length>=2 && q.a>=0).slice(0,2), ans:{}};
+  if(!F.qs.length) return '';
+  return `<div class="sec"><div class="sh">Teste-toi</div></div>` + F.qs.map((q,qi)=>{ const a = F.ans[qi];
+    return `<div class="card"><div style="font-size:15px">${esc(q.q)}</div><div class="qopt">${q.o.map((o,i)=>`<button class="${a==null?'':i===q.a?'good':a===i?'bad':''}" data-act="fqa" data-k="${esc(key)}" data-i="${qi}" data-v="${i}">${esc(o)}</button>`).join('')}</div>${a!=null?`<p class="expl">${a===q.a?'Exact. ':'Non. '}${esc(q.e)}</p>`:''}</div>`; }).join('');
+}
+const linkBtns = l => { const b = l.filter(Boolean); return b.length ? `<div class="stack">${b.join('')}</div>` : ''; };
+const R_PATH = {bourgogne:'bourgogne6', bordeaux:'bordeaux6', rhone:'rhone5', loire:'loire5', champagne:'bulles4'};
+const R_CMP = {bourgogne:'chablis-meursault', bordeaux:'medoc-stemilion', loire:'sancerre-marlborough', nz:'sancerre-marlborough', champagne:'champagne-cremant', piemont:'barolo-bourgogne', ausud:'vieuxmonde-nouveau', rhone:'vieuxmonde-nouveau', andalousie:'sauternes-porto', douro:'sauternes-porto'};
+const S_CMP = {scotch:'speyside-islay', islay:'speyside-islay', bourbon:'bourbon-scotch', agricole:'agricole-melasse', melasse:'agricole-melasse', cognac:'cognac-armagnac', armagnac:'cognac-armagnac'};
+const cmpBtn = id => { const c = id && L2.CMP.find(x=>x[0]===id); return c ? banner('cmp', `Comparer : ${esc(c[1])}`, 'Apprendre par contraste', `data-id="${c[0]}"`) : ''; };
+const grapeChip = g => { const nm = g.replace(/\(.*?\)/g,'').trim(), f = grapeFiche(nm); return f ? `<button class="chip sm" data-act="fiche" data-k="c" data-id="${esc(f[0])}"><i class="dot" style="background:${COL[f[1]]};width:8px;height:8px"></i>${esc(cap(nm))}</button>` : `<span class="tag">${esc(cap(nm))}</span>`; };
+
+function vFicheR(r){
+  const [id,name,node,intro,climat,sols,cep,styles,apps,rep] = r, X = L3.R[id] || [[],''];
+  const c = PG(node) ? PLACES.country(node) : null, gs = cep.split(/[;,]/).map(x=>x.trim()).filter(Boolean);
+  const g0 = gs[0] && grapeFiche(gs[0].replace(/\(.*?\)/g,'').trim()), col = g0 ? COL[g0[1]] : COL.rouge;
+  let h = `<div style="--acc:${col}">` + hdr(esc(name),{small:`Région${c?' · '+esc(c.name):''}`});
+  h += fhero(intro, PG(node) ? locator(node, col) : '');
+  h += facts([['climat','Climat',climat],['sol','Sols',sols],['style','Styles',styles]]);
+  h += keysList('À retenir', X[0]);
+  h += `<div class="sec"><div class="sh">Cépages</div><div class="chips" style="margin-top:10px">${gs.map(grapeChip).join('')}</div></div>`;
+  h += `<div class="sec"><div class="sh">Appellations principales</div><div class="chips" style="margin-top:10px">${apps.map(a=>{ const n=Object.values(PLACES.G).find(x=>x.lvl!=='pays' && norm(x.name)===norm(a)); return n?`<button class="chip sm" data-act="fiche" data-k="a" data-id="${esc(n.id)}">${esc(a)}</button>`:`<span class="tag">${esc(a)}</span>`; }).join('')}</div></div>`;
+  h += dyk(X[1]);
+  h += `<div class="sec"><div class="sh">Goûter pour comprendre</div><ol class="keys">${rep.map(x=>`<li>${esc(x)}</li>`).join('')}</ol></div>`;
+  h += linkBtns([R_PATH[id] ? banner('path', 'Parcours de dégustation', esc(L2.PATHS.find(p=>p[0]===R_PATH[id])[1]), `data-id="${R_PATH[id]}"`) : '', cmpBtn(R_CMP[id])]);
+  h += ficheQuiz('r:'+id, ()=>{ const out = [];
+    const ans = cap(first(cep)), o1 = qOpts(ans, LR.REGIONS.filter(x=>x[0]!==id).map(x=>cap(first(x[6]))).filter(x=>!norm(cep).includes(norm(x))));
+    out.push({q:`Quel cépage est le plus emblématique de la région ${name} ?`, o:o1.o, a:o1.a, e:`${name} : ${cep}.`, th:'Régions'});
+    if(apps.length){ const ap = pick(apps,1)[0], o2 = qOpts(ap, LR.REGIONS.filter(x=>x[0]!==id).flatMap(x=>x[8]));
+      out.push({q:`Laquelle de ces appellations se trouve en ${name} ?`, o:o2.o, a:o2.a, e:`${ap} fait partie des appellations de la région ${name}.`, th:'Appellations'}); }
+    return out; });
+  const ws = PG(node) ? [...W.values()].filter(w=>PL[w.id] && PLACES.anc(PL[w.id]).includes(node)) : [];
+  h += `<div class="sec"><div class="sh">Mes vins de cette région</div><div style="margin-top:4px">${myWinesHtml(ws,'Pas encore dans ton journal.')}</div></div>`;
+  const vr = Object.keys(LR.VINT.rows).filter(k=>norm(k).includes(norm(name).slice(0,6)));
+  h += `<div class="btns">${vr.length?`<button class="btn alt" data-act="vint">Millésimes</button>`:''}${PG(node)?`<button class="btn alt" data-act="mapnode" data-id="${esc(node)}">${I.pin} Sur la carte</button>`:''}</div>`;
+  return h + `</div>`;
+}
+function vFicheC(g){
+  const [name,colr,orig,ar,regs,styles,acc,intro] = g, X = L3.C[name] || ['','',''], col = COL[colr] || COL.rouge;
+  const f = PAIR.feat({grapes:[{n:name}], color:colr, kind:'vin'});
+  const scale = (l, v, lo, hi) => `<div class="pf"><span>${l}</span><span class="scale">${[1,2,3,4,5].map(i=>`<i class="${i<=Math.round(v)?'on':''}"></i>`).join('')}</span><em>${Math.round(v)<=2?lo:Math.round(v)>=4?hi:'Moyen'}</em></div>`;
+  let h = `<div style="--acc:${col}">` + hdr(esc(name),{small:`Cépage ${colr}`});
+  h += fhero(intro, `<div class="gdisc" style="background:${col}">${FI.grape}</div>`);
+  h += `<div class="card"><div style="font-size:12px;color:var(--mute);letter-spacing:.6px">PROFIL TYPE</div>${scale('Corps',f.body,'Léger','Puissant')}${colr==='rouge'?scale('Tanins',f.tan,'Souples','Fermes'):''}${scale('Acidité',f.acid,'Douce','Vive')}</div>`;
+  const ars = ar.split(',').map(x=>x.trim()).filter(Boolean);
+  h += `<div class="sec"><div class="sh">Arômes typiques</div><div class="chips" style="margin-top:10px">${ars.map(a=>{ const l = aromaLoc(a, REF.WHEEL), c = l ? REF.WHEEL[l.fi].c : 'var(--mute)'; return `<span class="tag"><i class="dot" style="background:${c};width:8px;height:8px;margin-right:6px"></i>${esc(cap(a))}</span>`; }).join('')}</div></div>`;
+  if(X[0] || X[1]) h += `<div class="sec"><div class="sh">Selon le climat</div></div><div class="clim"><div><b style="color:#7FA7D9">${FI.cold} Climat frais</b><p>${esc(X[0])}</p></div><div><b style="color:var(--warn)">${FI.hot} Climat chaud</b><p>${esc(X[1])}</p></div></div>`;
+  h += facts([['origin','Origine',orig],['style','Styles',styles],['plate','Accords',acc]]);
+  const rl = regs.split(',').map(x=>x.trim()).filter(Boolean);
+  h += `<div class="sec"><div class="sh">Où le goûter</div><div class="chips" style="margin-top:10px">${rl.map(x=>{ const r = LR.REGIONS.find(r=>norm(r[1])===norm(x) || norm(x).includes(norm(r[1]))); return r ? `<button class="chip sm" data-act="fiche" data-k="r" data-id="${r[0]}">${esc(x)}</button>` : `<span class="tag">${esc(x)}</span>`; }).join('')}</div></div>`;
+  h += dyk(X[2]);
+  h += ficheQuiz('c:'+name, ()=>{ const out = [];
+    const o1 = qOpts(name, LR.GRAPES.filter(x=>x[1]===colr && x[0]!==name).map(x=>x[0])); out.push({q:`Quel cépage évoque : ${ar.toLowerCase()} ?`, o:o1.o, a:o1.a, e:`${name} : ${intro}`, th:'Cépages'});
+    const r0 = first(regs), bad = new Set(LR.REGIONS.filter(r=>norm(r[6]).includes(norm(name))).map(r=>norm(r[1])));
+    const pool = LR.GRAPES.filter(x=>x[0]!==name).map(x=>first(x[4])).filter(x=>!bad.has(norm(x)) && !norm(regs).includes(norm(x)) && ![...bad].some(b=>norm(x).includes(b)));
+    const o2 = qOpts(r0, pool); out.push({q:`Où ce cépage est-il particulièrement réputé ?`, o:o2.o, a:o2.a, e:`${name} : ${regs}.`, th:'Cépages'});
+    return out; });
+  const ws = [...W.values()].filter(w=>arr(w.grapes).some(x=>norm(x.n)===norm(name) || (norm(name)==='syrah'&&norm(x.n)==='shiraz')));
+  h += `<div class="sec"><div class="sh">Mes vins de ce cépage</div><div style="margin-top:4px">${myWinesHtml(ws,'Pas encore dans ton journal.')}</div></div>`;
+  return h + `</div>`;
+}
+function vFicheS(s){
+  const [id,name,node,intro,kv,notes] = s, X = L3.S[id] || [[],'',null], col = COL.spirit;
+  let h = `<div style="--acc:${col}">` + hdr(esc(name),{small:'Spiritueux'});
+  h += fhero(intro, PG(node) ? locator(node, col) : '');
+  h += facts(kv.map(([k,x])=>['dot',k,x]));
+  h += keysList('À retenir', X[0]);
+  if(notes.length) h += `<div class="sec"><div class="sh">Repères de style</div><div class="styles">${notes.map(x=>{ const [a,...b] = x.split(' : '); return `<div><b>${esc(b.length?a:'')}</b><span>${esc(b.length?b.join(' : '):x)}</span></div>`; }).join('')}</div></div>`;
+  const kids = PG(node) ? PG(node).children.map(PG).filter(n=>n.lvl==='distillerie'||n.lvl==='région').slice(0,12) : [];
+  if(kids.length) h += `<div class="sec"><div class="sh">${kids[0].lvl==='région'?'Régions':'Distilleries'}</div><div class="chips" style="margin-top:10px">${kids.map(n=>`<span class="tag">${esc(n.name)}</span>`).join('')}</div></div>`;
+  h += dyk(X[1]);
+  const fb = X[2] && L2.FAB.find(f=>f[0]===X[2]);
+  h += linkBtns([fb ? banner('fab', `Fabrication : ${esc(fb[1].toLowerCase())}`, `${fb[4].length} étapes, avec un schéma`, `data-id="${fb[0]}"`) : '', cmpBtn(S_CMP[id])]);
+  h += ficheQuiz('s:'+id, ()=>{ if(!X[0].length) return []; const ans = X[0][0], o = qOpts(ans, Object.entries(L3.S).filter(([k])=>k!==id).map(([,v])=>v[0][0]));
+    return [{q:`Lequel de ces repères concerne : ${name} ?`, o:o.o, a:o.a, e:`${name} : ${X[0].join(' ')}`, th:'Spiritueux'}]; });
+  const ws = PG(node) ? [...W.values()].filter(w=>w.kind==='spirit' && PL[w.id] && PLACES.anc(PL[w.id]).includes(node)) : [...W.values()].filter(w=>profileKey(w)===id);
+  h += `<div class="sec"><div class="sh">Mes bouteilles</div><div style="margin-top:4px">${myWinesHtml(ws,'Pas encore dans ton journal.')}</div></div>`;
+  if(PG(node)) h += `<div class="btns"><button class="btn alt" data-act="mapnode" data-id="${esc(node)}">${I.pin} Voir sur la carte</button></div>`;
+  return h + `</div>`;
+}
+
+
 /* ================= ACCORDS ================= */
 const COURSES = ['Entrée','Plat','Fromage','Dessert'];
 const accSegs = [['plat','Plat → vin'],['vin','Vin → plat'],['menu','Menu']];
@@ -2002,6 +2085,7 @@ document.addEventListener('click', async e=>{
       if(Object.keys(G.ans).length===G.qs.length && !G.saved){ G.saved=true; const w = G.src==='draft' ? S.draft&&S.draft.w : W.get(G.id); Ldef().guess.push({date:today(), name:w?label(w):'', wine:G.src==='draft'?null:G.id, ok:G.qs.filter((q,i)=>G.ans[i]===q.a).length, n:G.qs.length}); await saveL(); }
       render(); break; }
     case 'coachq': ts.coach.fruit=v; render(); break;
+    case 'fqa': { const F=S.fq[el.dataset.k], qi=+el.dataset.i; if(!F || F.ans[qi]!=null) break; F.ans[qi]=+v; const q=F.qs[qi], ok=+v===q.a; const r=S.L.quiz[q.th]=S.L.quiz[q.th]||{ok:0,n:0}; r.n++; if(ok) r.ok++; revRecord(q, ok); await saveL(); render(); break; }
     case 'nosehelp': ts.help=true; render(); break;
     case 'coachb': ts.coach.bouche=!ts.coach.bouche; render(); break;
     case 'blindpick': startTasting(id); S.ts.blind={grape:'', region:'', vintage:''}; S.ts.mode='guidé'; render(true); break;
