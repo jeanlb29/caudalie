@@ -1,7 +1,7 @@
 /* Caudalie — phase 1 : scanner et journal de dégustation. Données enregistrées sur l'appareil. */
 {
 const {COL, COLNAME, TYPES, WHEEL, ROBE, MOUTH, OCCASIONS, APPS, GRAPES, PROFILES, SERVED, profileKey} = REF;
-const VERSION = '1.7.2';
+const VERSION = '1.7.3';
 const $ = s => document.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
@@ -259,6 +259,7 @@ function vWine(v){
   const t3 = w.paid ? [w.paid+' €','prix payé'] : w.priceMin ? [`${w.priceMin}–${w.priceMax||w.priceMin} €`,'prix estimé'] : ['—','prix'];
   h += `<div class="tiles"><div class="tile"><b class="${String(t1[0]).length>8?'sm':''}">${esc(t1[0])}</b><span>${t1[1]}</span></div><div class="tile"><b>${esc(t2[0])}</b><span>${t2[1]}</span></div><div class="tile"><b class="sm">${esc(t3[0])}</b><span>${t3[1]}</span></div></div>`;
   h += verdictCard(w, true);
+  h += grapesBlock(w, true);
   h += `<div class="btns"><button class="btn" data-act="taste" data-id="${esc(w.id)}">Déguster et noter</button><button class="btn alt" style="flex:0 0 120px" data-act="editwine" data-id="${esc(w.id)}">Modifier</button></div>`;
   if(!ts.length && (arr(w.grapes).length || arr(w.aromas).length || w.drinkTo)) h += `<button class="banner info" data-act="guessw" data-id="${esc(w.id)}"><span style="color:#7FA7D9">${I.spark}</span><span class="t"><b>Défi : devine ce vin</b><span>Teste tes connaissances avant de le goûter</span></span><span class="chev">${I.chev}</span></button>`;
   if(w.drinkFrom && w.drinkTo){
@@ -293,6 +294,23 @@ function vWine(v){
   h += `<p class="note">${w.engine?`Identifié par ${w.engine==='gemini'?'Gemini':w.engine==='claude'?'Claude':w.engine==='off'?'Open Food Facts':'toi'} · `:''}ajouté le ${fdl(w.created)}</p>`;
   h += `<div class="stack"><button class="btn alt sm" data-act="delwine" data-id="${esc(w.id)}" style="color:var(--rouge)">${I.trash} Supprimer ce vin</button></div>`;
   return h;
+}
+
+/* répartition des cépages : barre empilée quand les pourcentages sont connus */
+const GCOL = ['#E0566B','#E3C35A','#7FA7D9','#7FB685','#D9923B','#F29AAB','#B08A6A','#8FA3B8'];
+function grapesBlock(w, withBtn){
+  const gs = arr(w.grapes).filter(g=>g.n); if(!gs.length || w.kind==='spirit') return '';
+  const known = gs.filter(g=>+g.p>0), tot = known.reduce((a,g)=>a+(+g.p),0);
+  let h = `<div class="sec"><div class="sh">Cépages${known.length?'':' <span class="pill">répartition inconnue</span>'}</div>`;
+  if(known.length){
+    const rest = Math.max(0, 100-tot), segs = known.map((g,i)=>[g.n, +g.p, GCOL[i%GCOL.length]]).concat(rest>=1 && gs.length>known.length ? [[gs.filter(g=>!(+g.p>0)).map(g=>g.n).join(', '), rest, '#3A4048']] : rest>=1 ? [['Autres', rest, '#3A4048']] : []);
+    const sum = segs.reduce((a,s)=>a+s[1],0);
+    h += `<div class="gbar">${segs.map(([n,p,c])=>`<i style="width:${(p/sum*100).toFixed(1)}%;background:${c}"></i>`).join('')}</div><div class="glist">${segs.map(([n,p,c])=>`<span><i style="background:${c}"></i>${esc(cap(n))}<b>${Math.round(p)} %</b></span>`).join('')}</div>`;
+  } else {
+    h += `<div class="chips" style="margin-top:10px">${gs.map(g=>`<span class="tag">${esc(cap(g.n))}</span>`).join('')}</div>`;
+    if(withBtn && gs.length>1) h += `<div class="btns" style="padding:10px 0 0"><button class="btn alt sm" data-act="complete" data-id="${esc(w.id)}">${I.spark} Chercher la répartition avec l’IA</button></div>`;
+  }
+  return h + `</div>`;
 }
 
 /* ================= DÉGUSTATION ================= */
@@ -499,6 +517,8 @@ const empty = v => v==null || v==='' || (Array.isArray(v)&&!v.length) || (typeof
 function mergeInto(w, n){
   IDF.forEach(f=>{ if(w.src[f]==='jean') return; if(!empty(n[f]) && (empty(w[f]) || (n.conf[f]||0) >= (w.conf[f]||0))){ w[f]=n[f]; w.src[f]=n.src[f]; w.conf[f]=n.conf[f]; } });
   if(w.src.color!=='jean' && n.kind) w.kind = n.kind;
+  /* garder les cépages déjà validés, mais reprendre leur répartition si l'IA la connaît */
+  if(arr(w.grapes).length && !w.grapes.some(g=>g.p) && arr(n.grapes).some(g=>g.p)) w.grapes.forEach(g=>{ const m = n.grapes.find(x=>norm(x.n)===norm(g.n)); if(m && m.p) g.p = m.p; });
   ESTF.forEach(f=>{ if(!empty(n[f]) && !(w.src[f]==='jean')) w[f]=n[f]; });
   return w;
 }
@@ -656,6 +676,7 @@ function vScanRes(){
   const F = f => { const u = unc.includes(f), v = fval(w,f);
     return `<button class="field ${u?'unc':''}" style="width:100%" data-act="fedit" data-k="${f}"><span>${flabel(w,f)}${w.src[f]?` <span class="pill" style="font-size:10px;padding:2px 6px">${SRC[w.src[f]]}</span>`:''}</span><b>${v?esc(v):'<span style="color:var(--dim)">à compléter</span>'}${u?' · à vérifier':''}</b></button>`; };
   h += `<div class="card" style="padding:2px 14px">${fields.map(F).join('')}${w.barcode?`<div class="field"><span>Code-barres</span><b>${esc(w.barcode)}</b></div>`:''}</div>`;
+  if(arr(w.grapes).some(g=>+g.p>0)) h += grapesBlock(w, false);
   const est = [['Arômes',arr(w.aromas).join(', ')],['Style',w.style],['Service',[w.temp,w.kind==='spirit'?w.water:(w.decant&&w.decant!=='Non'?'carafe '+w.decant:''),w.glass?'verre '+w.glass:''].filter(Boolean).join(' · ')],['Garde',w.drinkFrom&&w.drinkTo?`entre ${w.drinkFrom} et ${w.drinkTo}`:''],['Prix',w.priceMin?`environ ${w.priceMin} à ${w.priceMax||w.priceMin} €`:''],['Accords',arr(w.pairings).map(p=>p.dish).join(', ')]].filter(r=>r[1]);
   if(est.length) h += `<div class="lbl">Complété par l’IA · estimations</div><div class="card" style="margin-top:4px;padding:2px 14px">${est.map(([k,v])=>`<div class="field"><span>${k}</span><b style="font-weight:500">${esc(v)}</b></div>`).join('')}</div>`;
   h += `<div class="stack"><button class="btn" data-act="dtaste">Je le déguste</button><button class="btn alt" data-act="denvie">Je veux le goûter</button><button class="btn alt" data-act="dsave">Ajouter à mes bouteilles</button></div>`;

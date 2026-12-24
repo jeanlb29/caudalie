@@ -366,3 +366,9 @@ ol.keys li::before{content:counter(k);position:absolute;left:0;top:9px;width:28p
 .styles b{display:block;font-size:14px}
 .styles span{font-size:14px;color:var(--ink2)}
 .tag .dot{display:inline-block;border-radius:4px;vertical-align:middle}
+.gbar{display:flex;height:14px;border-radius:7px;overflow:hidden;margin-top:12px;gap:2px}
+.gbar i{display:block;height:100%}
+.glist{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.glist span{display:flex;align-items:center;gap:8px;font-size:14px}
+.glist span i{width:10px;height:10px;border-radius:5px;flex:none}
+.glist b{margin-left:auto;font-weight:600}

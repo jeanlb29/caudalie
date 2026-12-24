@@ -53,7 +53,7 @@ window.AI = (function(){
  "category": "pour un spiritueux : whisky, rhum, cognac, armagnac, calvados, gin, vodka, tequila, mezcal ou autre ; sinon vide",
  "age": "âge ou mention (12 ans, XO, VSOP...) ; vide si aucune mention d’âge",
  "cask": "type de fût si indiqué ; sinon vide",
- "grapes": [{"name": "Syrah", "pct": 100 ou null}],
+ "grapes": [{"name": "Syrah", "pct": pourcentage de ce cépage (lu sur l’étiquette, ou répartition habituelle de cette cuvée si tu la connais avec certitude ; 100 pour un vin d’un seul cépage) ou null}],
  "abv": 13.5 ou null,
  "volume_cl": 75 ou null,
  "on_label": ["liste des champs réellement lus sur l'étiquette, parmi producer, name, vintage, appellation, region, country, grapes, abv, volume_cl, age, cask"],
