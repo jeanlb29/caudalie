@@ -1,7 +1,7 @@
 /* Caudalie — phase 1 : scanner et journal de dégustation. Données enregistrées sur l'appareil. */
 {
 const {COL, COLNAME, TYPES, WHEEL, ROBE, MOUTH, OCCASIONS, APPS, GRAPES, PROFILES, SERVED, profileKey} = REF;
-const VERSION = '1.7.1';
+const VERSION = '1.7.2';
 const $ = s => document.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
@@ -426,8 +426,11 @@ function vTasting(v){
   if(t.dish) rows.push(['Plat', t.dish + (t.accord?` · accord ${t.accord}`:'')]);
   if(t.place) rows.push(['Lieu', t.place]);
   if(rows.length) h += `<div class="sec"><div class="kv">${rows.map(([k,v])=>`<span>${k}</span><span>${esc(v)}</span>`).join('')}</div></div>`;
-  if(t.mode==='guidé' && !t.blind && (t.coachD || t.coach!=null) && t.robe && t.nez && t.bouche){ const r = t.coachD || coachScore(Object.assign({}, t, {coach:{}}), w);
-    if(r) h += `<div class="card coach" style="margin:12px 16px 0"><div class="ch">${I.spark}<span>Bilan du coach</span></div><div class="q">${r.pct} % de concordance</div>${coachParts(r)}</div>`; }
+  if(t.mode==='guidé' && (t.robe || t.nez || t.bouche)){
+    const tt = Object.assign({}, t, {robe:t.robe||{}, nez:t.nez||{ar:[]}, bouche:t.bouche||{}, coach:{}}), r = t.coachD || coachScore(tt, w), X = expectOf(w), P2 = PROFILES[t.profile] || PROFILES[profileKey(w)] || PROFILES.rouge;
+    if(r || X.aromas.length) h += `<div class="card coach" style="margin:12px 16px 0"><div class="ch">${I.spark}<span>Toi et l’attendu</span></div>${r?`<div class="q">${r.pct} % de concordance</div>${coachParts(r)}`:''}${X.aromas.length?`<div class="sub" style="margin-top:12px">Arômes attendus${tt.nez.ar.length?` · tu as noté : ${esc(tt.nez.ar.join(', '))}`:''}</div>${aromaTags(X.aromas, tt.nez.ar, P2.wheel)}`:''}<p class="tip">Profil attendu estimé d’après ${X.src} : un repère, pas une vérité.</p></div>`;
+    else h += `<div class="card coach" style="margin:12px 16px 0"><div class="ch">${I.spark}<span>Toi et l’attendu</span></div><div class="q" style="font-weight:500">Pas encore de profil attendu pour ce vin : complète sa fiche pour comparer ta dégustation.</div><div class="btns" style="padding:12px 0 0"><button class="btn alt sm" data-act="complete" data-id="${esc(w.id)}">${I.spark} Compléter la fiche avec l’IA</button></div></div>`;
+  }
   if(t.geo) h += `<div class="pad" style="margin-top:10px"><a class="lnk" href="https://www.openstreetmap.org/?mlat=${t.geo.lat}&mlon=${t.geo.lon}#map=15/${t.geo.lat}/${t.geo.lon}" target="_blank" rel="noopener">Voir le lieu sur une carte</a></div>`;
   if(arr(t.photos).length) h += `<div class="sec"><div class="sh">Photos</div><div class="pgrid">${t.photos.map(p=>`<img data-ph="${esc(p)}" alt="">`).join('')}</div></div>`;
   h += `<div class="btns"><button class="btn alt" data-act="wine" data-id="${esc(w.id)}">Fiche du vin</button><button class="btn alt" data-act="tedit" data-id="${esc(t.id)}">Modifier</button></div>`;
@@ -1460,7 +1463,7 @@ function coachScore(ts, w){
   if(X.robe!=null && ts.robe.teinte){ const d=Math.abs(P.robe.findIndex(r=>r[0]===ts.robe.teinte)-X.robe); parts.push(['Couleur', sc(d), [['Teinte', ts.robe.teinte, P.robe[X.robe][0], d]]]); }
   if(X.fruit && c.fruit){ const opts = FRUITQ[X.pk]||FRUITQ.rouge, lab = k => ((opts.find(o=>o[0]===k)||[])[1]||k); parts.push([X.pk==='whisky'?'Tourbe':X.pk==='rhum'?'Style de rhum':'Famille de fruits', c.fruit===X.fruit?1:0, [['Réponse', lab(c.fruit), lab(X.fruit), c.fruit===X.fruit?0:2]]]); }
   if(X.aromas.length && ts.nez.ar.length){ const found = X.aromas.reduce((s,a)=>s+aromaHit(a, ts.nez.ar, P.wheel),0); parts.push(['Arômes', Math.min(1, found/Math.min(3,X.aromas.length)), null]); }
-  const ks = P.mouth.filter(m=>X.m[m[0]]!=null);
+  const ks = P.mouth.filter(m=>X.m[m[0]]!=null && ts.bouche[m[0]]);
   if(ks.length) parts.push(['Bouche', ks.reduce((a,[k])=>a+sc(Math.abs(ts.bouche[k]-X.m[k])),0)/ks.length, ks.map(([k,l,words])=>[l, words[ts.bouche[k]-1], words[X.m[k]-1], Math.abs(ts.bouche[k]-X.m[k])])]);
   if(!parts.length) return null;
   return {pct: Math.round(parts.reduce((a,b)=>a+b[1],0)/parts.length*100), parts};
