@@ -1,7 +1,7 @@
 /* Caudalie — phase 1 : scanner et journal de dégustation. Données enregistrées sur l'appareil. */
 {
 const {COL, COLNAME, TYPES, WHEEL, ROBE, MOUTH, OCCASIONS, APPS, GRAPES, PROFILES, SERVED, profileKey} = REF;
-const VERSION = '1.7.0';
+const VERSION = '1.7.1';
 const $ = s => document.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
@@ -396,8 +396,8 @@ async function saveTasting(){
     robe: ts.mode==='guidé' ? ts.robe : null, nez: ts.mode==='guidé' ? {intens:ts.nez.intens, ar:ts.nez.ar.slice()} : null, bouche: ts.mode==='guidé' ? Object.assign({},ts.bouche) : null,
     blind: ts.blind ? Object.assign({}, ts.blind, {res: blindScore(w, ts.blind)}) : (old && old.blind) || null,
     score: ts.score, note: ts.note.trim(), with: ts.with.slice(), occasion: ts.occasion, dish: ts.dish.trim(), accord: ts.accord, place: ts.place.trim(), geo: ts.geo, photos: ts.photos.slice()};
-  if(ts.mode==='guidé' && !ts.blind && coachOn()){ const r = coachScore(ts, w); if(r){ t.coach = r.pct; if(!old){ Ldef().coach.push({date:t.date, wine:w.id, pct:r.pct, tasting:t.id}); await saveL(); } } }
-  else if(old && old.coach!=null) t.coach = old.coach;
+  if(ts.mode==='guidé' && !ts.blind && coachOn()){ const r = coachScore(ts, w); if(r){ t.coach = r.pct; t.coachD = r; if(!old){ Ldef().coach.push({date:t.date, wine:w.id, pct:r.pct, tasting:t.id}); await saveL(); } } }
+  else if(old && old.coach!=null){ t.coach = old.coach; t.coachD = old.coachD || null; }
   await DB.put('tastings', t);
   if(old) Object.assign(old, t); else T.push(t);
   for(const e of E.filter(e=>e.wine===w.id)){ await DB.del('envies', e.id); }
@@ -426,6 +426,8 @@ function vTasting(v){
   if(t.dish) rows.push(['Plat', t.dish + (t.accord?` · accord ${t.accord}`:'')]);
   if(t.place) rows.push(['Lieu', t.place]);
   if(rows.length) h += `<div class="sec"><div class="kv">${rows.map(([k,v])=>`<span>${k}</span><span>${esc(v)}</span>`).join('')}</div></div>`;
+  if(t.mode==='guidé' && !t.blind && (t.coachD || t.coach!=null) && t.robe && t.nez && t.bouche){ const r = t.coachD || coachScore(Object.assign({}, t, {coach:{}}), w);
+    if(r) h += `<div class="card coach" style="margin:12px 16px 0"><div class="ch">${I.spark}<span>Bilan du coach</span></div><div class="q">${r.pct} % de concordance</div>${coachParts(r)}</div>`; }
   if(t.geo) h += `<div class="pad" style="margin-top:10px"><a class="lnk" href="https://www.openstreetmap.org/?mlat=${t.geo.lat}&mlon=${t.geo.lon}#map=15/${t.geo.lat}/${t.geo.lon}" target="_blank" rel="noopener">Voir le lieu sur une carte</a></div>`;
   if(arr(t.photos).length) h += `<div class="sec"><div class="sh">Photos</div><div class="pgrid">${t.photos.map(p=>`<img data-ph="${esc(p)}" alt="">`).join('')}</div></div>`;
   h += `<div class="btns"><button class="btn alt" data-act="wine" data-id="${esc(w.id)}">Fiche du vin</button><button class="btn alt" data-act="tedit" data-id="${esc(t.id)}">Modifier</button></div>`;
@@ -1454,13 +1456,19 @@ function expectOf(w){
 }
 function coachScore(ts, w){
   const X = expectOf(w), P = PROFILES[ts.profile]||PROFILES.rouge, c = ts.coach||{}, parts = [];
-  if(X.robe!=null && ts.robe.teinte){ const d=Math.abs(P.robe.findIndex(r=>r[0]===ts.robe.teinte)-X.robe); parts.push(['Couleur', d===0?1:d===1?.6:0]); }
-  if(X.fruit && c.fruit) parts.push([X.pk==='whisky'?'Tourbe':X.pk==='rhum'?'Style de rhum':'Famille de fruits', c.fruit===X.fruit?1:0]);
-  if(X.aromas.length && ts.nez.ar.length){ const found = X.aromas.reduce((s,a)=>s+aromaHit(a, ts.nez.ar, P.wheel),0); parts.push(['Arômes', Math.min(1, found/Math.min(3,X.aromas.length))]); }
+  const sc = d => d===0?1:d===1?.6:0;
+  if(X.robe!=null && ts.robe.teinte){ const d=Math.abs(P.robe.findIndex(r=>r[0]===ts.robe.teinte)-X.robe); parts.push(['Couleur', sc(d), [['Teinte', ts.robe.teinte, P.robe[X.robe][0], d]]]); }
+  if(X.fruit && c.fruit){ const opts = FRUITQ[X.pk]||FRUITQ.rouge, lab = k => ((opts.find(o=>o[0]===k)||[])[1]||k); parts.push([X.pk==='whisky'?'Tourbe':X.pk==='rhum'?'Style de rhum':'Famille de fruits', c.fruit===X.fruit?1:0, [['Réponse', lab(c.fruit), lab(X.fruit), c.fruit===X.fruit?0:2]]]); }
+  if(X.aromas.length && ts.nez.ar.length){ const found = X.aromas.reduce((s,a)=>s+aromaHit(a, ts.nez.ar, P.wheel),0); parts.push(['Arômes', Math.min(1, found/Math.min(3,X.aromas.length)), null]); }
   const ks = P.mouth.filter(m=>X.m[m[0]]!=null);
-  if(ks.length) parts.push(['Bouche', ks.reduce((a,[k])=>{ const d=Math.abs(ts.bouche[k]-X.m[k]); return a+(d===0?1:d===1?.6:0); },0)/ks.length]);
+  if(ks.length) parts.push(['Bouche', ks.reduce((a,[k])=>a+sc(Math.abs(ts.bouche[k]-X.m[k])),0)/ks.length, ks.map(([k,l,words])=>[l, words[ts.bouche[k]-1], words[X.m[k]-1], Math.abs(ts.bouche[k]-X.m[k])])]);
   if(!parts.length) return null;
   return {pct: Math.round(parts.reduce((a,b)=>a+b[1],0)/parts.length*100), parts};
+}
+/* détail du bilan : pour chaque critère, ta réponse et celle attendue */
+function coachParts(r){
+  return r.parts.map(([k,s,rows])=>`<div class="hbar"><b>${k}</b><span class="track"><i style="width:${Math.max(3,Math.round(s*100))}%;background:${s>=.8?'var(--ok)':s>=.5?'var(--blanc)':'var(--rouge)'}"></i></span><em>${Math.round(s*100)} %</em></div>`
+    + (arr(rows).length ? `<div class="cmpr" style="margin:2px 0 10px"><span class="h"></span><span class="h">Toi</span><span class="h">Attendu</span><i></i>${rows.map(([l,u,e,d])=>`<span>${esc(l)}</span><span>${esc(u)}</span><span>${esc(e)}</span><i class="${d===0?'ok':d===1?'mid':'ko'}"></i>`).join('')}</div>` : '')).join('');
 }
 function coachCard(ts, w, st, P){
   const X = expectOf(w), C = L2.COACH[X.pk] || L2.COACH.rouge, c = ts.coach;
@@ -1492,7 +1500,7 @@ function coachCard(ts, w, st, P){
   }
   if(st==='Conclusion'){
     const r = coachScore(ts, w); if(!r) return '';
-    let b = `<div class="q">Bilan : ${r.pct} % de concordance</div>${r.parts.map(([k,s])=>`<div class="hbar"><b>${k}</b><span class="track"><i style="width:${Math.max(3,Math.round(s*100))}%;background:${s>=.8?'var(--ok)':s>=.5?'var(--blanc)':'var(--rouge)'}"></i></span><em>${Math.round(s*100)} %</em></div>`).join('')}`;
+    let b = `<div class="q">Bilan : ${r.pct} % de concordance</div>${coachParts(r)}`;
     if(X.aromas.length) b += `<div class="sub" style="margin-top:12px">Arômes attendus</div>${aromaTags(X.aromas, ts.nez.ar, P.wheel)}`;
     b += `<p class="expl">${r.pct>=80?'Très bon œil, bon nez : tu lis ce vin comme un pro.':r.pct>=50?'Bonne base. Les écarts sont normaux : chaque bouteille, chaque millésime a son caractère.':'C’est normal au début : refais l’exercice avec des vins très typés (un sauvignon de Loire, une syrah du Rhône), les repères viennent vite.'}</p>`;
     return box(b);

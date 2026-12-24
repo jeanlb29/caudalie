@@ -1,5 +1,5 @@
 /* Caudalie — service worker : l'app s'ouvre sans réseau. Changer VERSION à chaque mise en ligne. */
-const VERSION = 'caudalie-1.7.0';
+const VERSION = 'caudalie-1.7.1';
 const SHELL = ['./','index.html','manifest.webmanifest','css/app.css','js/ref.js','js/db.js','js/ai.js','js/geo.js','js/places.js','js/map.js','js/learn-data.js','js/learn-more.js','js/learn-fiches.js','js/pair.js','js/geo-detail.js','js/app.js','vendor/zxing.min.js',
   'fonts/inter.woff2','fonts/spacegrotesk.woff2','icons/icon-180.png','icons/icon-192.png','icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
